@@ -1,0 +1,29 @@
+* { box-sizing: border-box }
+:root { color: #10192e; background: #f6f8fd; font: 15px/1.6 "Microsoft YaHei UI",sans-serif; --blue: #113dd8 }
+body { margin: 0 }
+main { max-width: 810px; margin: 0 auto; padding: clamp(20px,6vw,58px) }
+header,footer,form div { display:flex; justify-content:space-between; align-items:center; gap:12px }
+header { color:var(--blue); letter-spacing:.18em; font: bold 12px Georgia,serif; padding-bottom:12px; border-bottom:1px solid #a5b7ed }
+header::before { content:"✦"; font-size:22px; line-height:1 }
+header span:first-child { margin-right:auto }
+h1 { font: 900 clamp(26px,5vw,38px) "Noto Serif SC",SimSun,serif; margin:28px 0 6px }
+p { margin:0 0 25px; color:#4f5f7e }
+label { font-weight:600; display:block; margin-bottom:8px }
+input,button { font:inherit; min-width:0; padding:9px 14px }
+input { flex:1; border:1px solid #abbcdb; background:#fff; color:inherit; border-radius:0 }
+input:focus-visible,button:focus-visible { outline:2px solid var(--blue); outline-offset:2px }
+button { border:0; background:var(--blue); color:white; cursor:pointer; padding-inline:24px }
+button:hover { background:#0029ad }
+button:disabled { opacity:.5 }
+footer { margin-top:22px; border-top:1px solid #c7d3ed; padding-top:16px; flex-wrap:wrap; color:#536584 }
+output { font-weight:bold; color:var(--blue); overflow-wrap:anywhere }
+@media (max-width:420px) { form div { flex-direction:column; align-items:stretch } }
+@media (max-height:330px) {
+  main { padding:12px 18px }
+  header { padding-bottom:6px }
+  h1 { margin-top:12px; font-size:22px }
+  p { margin-bottom:12px; font-size:13px }
+  label { margin-bottom:4px }
+  footer { margin-top:12px; padding-top:8px; font-size:13px }
+  button { padding-inline:12px }
+}

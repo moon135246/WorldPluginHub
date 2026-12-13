@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>网页手记</title>
+  <link rel="stylesheet" href="./style.css">
+  <script src="./bridge.js" defer></script>
+  <script src="./app.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><span>FIELD NOTES</span><span>01 / 01</span></header>
+    <h1>观测手记</h1>
+    <p>输入一条记录，切换页面后仍可在本次游戏中查看。</p>
+    <form>
+      <label for="note">手记内容</label>
+      <div><input id="note" maxlength="60" required autocomplete="off"><button disabled>保存手记</button></div>
+    </form>
+    <footer><span id="status" role="status">正在连接插件…</span><output></output></footer>
+  </main>
+</body>
+</html>

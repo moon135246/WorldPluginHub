@@ -1,0 +1,27 @@
+name: 问题反馈
+description: 报告 World Plugin Hub 的安装、使用或开发接入问题
+body:
+  - type: input
+    id: environment
+    attributes:
+      label: 平台版本与运行环境
+      description: 请填写 Hub、游戏、加载器版本及图形模式。显示异常时请附窗口模式、分辨率和系统缩放。
+    validations:
+      required: true
+  - type: input
+    id: plugin
+    attributes:
+      label: 相关插件及版本
+      description: 如果只在某个插件页出现，请注明插件名称和版本。网页问题可附 WebView2 Runtime 版本。
+  - type: textarea
+    id: steps
+    attributes:
+      label: 复现步骤、预期结果与实际表现
+      description: 请说明从哪个页面开始，执行了哪些操作，是否可以稳定复现。
+    validations:
+      required: true
+  - type: textarea
+    id: evidence
+    attributes:
+      label: 截图或相关日志片段
+      description: 可附 WorldPluginHub/runtime.log 中相关的几行。请先遮盖个人路径、账户信息和玩家名。
