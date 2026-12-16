@@ -1,4 +1,5 @@
 const view = window.chrome.webview;
+view.postMessage("wph-life:reload");
 const send = (name, value) => view.postMessage("wph1:" + name + ":" + encodeURIComponent(value));
 view.addEventListener("message", async ({data}) => {
   if (data === "wph1:probe:%37") {send("pong","7");return;}

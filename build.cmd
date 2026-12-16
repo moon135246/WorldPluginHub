@@ -37,5 +37,7 @@ if /i "%~2"=="test" (
     if errorlevel 1 exit /b 1
     cl %FLAGS% "%SRC%tools\host.cpp" "%SRC%sdk\controls.cpp" "%SRC%sdk\web.cpp" /FeMonsterHunterWorld.exe /link user32.lib gdi32.lib comctl32.lib
     if errorlevel 1 exit /b 1
+    cl %FLAGS% "%SRC%tools\workspace.cpp" /FeWorkspaceTests.exe /link user32.lib
+    if errorlevel 1 exit /b 1
 )
 popd

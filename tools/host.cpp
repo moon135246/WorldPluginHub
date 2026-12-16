@@ -1,6 +1,7 @@
 // An isolated Win32 game-window stand-in for ABI and page lifetime tests.
 #include "../sdk/WorldPluginHub.h"
 #include "../sdk/WorldPluginHubWeb.h"
+#include "../src/workspace.h"
 #include <atomic>
 #include <filesystem>
 #include <iostream>
@@ -58,6 +59,7 @@ HWND findPage() {
     return FindWindowExW(host,nullptr,L"Wph.Example.Page.v1",nullptr);
 }
 #include "integration.h"
+#include "restart.h"
 DWORD WINAPI test(void*) {
     try {
         auto example=LoadLibraryW(L"Example.dll");
@@ -79,6 +81,9 @@ DWORD WINAPI test(void*) {
         }
         check(panel!=nullptr,"Hub owned by test window");
         check(ControlsStart(GetModuleHandleW(nullptr))==WPH_OK,"optional SDK form registers");
+        if(mode.starts_with(L"--restart-")) {
+            restartTest(stop);PostMessageW(game,WM_APP,0,0);return 0;
+        }
         if(!mode.empty() && !preview) {
             integration();PostMessageW(game,WM_APP,0,0);return 0;
         }

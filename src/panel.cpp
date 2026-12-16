@@ -3,6 +3,7 @@
 #include "paint.h"
 #include "keys.h"
 #include "overlays.h"
+#include "workspace.h"
 #include <commctrl.h>
 #include <windowsx.h>
 #include <filesystem>
@@ -16,7 +17,6 @@ namespace hub {
 using namespace skin;
 HWND game{},panel{};
 namespace {
-constexpr int defaultWidth=840,defaultHeight=488;
 constexpr int top=46,bottom=34;
 enum Control { Search=110, Library, Settings, Close, Action, Binding, ResetKeys, Catalog,
                Fold, Find, Clear, Resume, Compact, Inset, ReleaseWeb, SecondKey, RemoveKey, Startup };
@@ -34,6 +34,9 @@ float scale=1.f;
 Scene scene;
 bool resume=true,compact=false,searchExpanded=false;
 bool failed=false,initialPosition=true,clearing=false;
+bool moving=false,changingDpi=false,registrationChanged=false;
+std::wstring waitingPage;
+workspace::Placement placement;
 WphHandle active{},lastVisited{};
 struct Entry {
     WphHandle handle;
@@ -87,6 +90,25 @@ bool save(const wchar_t* name,int value) {
     notice=ok?L"":L"保存失败，请检查设置目录的写入权限。";
     InvalidateRect(panel,nullptr,FALSE);
     return ok;
+}
+void rememberPlacement() {
+    if(initialPosition || moving || changingDpi || !IsWindowVisible(panel) ||
+       IsIconic(panel) || IsIconic(game)) return;
+    RECT g{};
+    WINDOWPLACEMENT wp{sizeof(wp)};
+    if(!GetWindowRect(game,&g) || !GetWindowPlacement(panel,&wp) || IsRectEmpty(&wp.rcNormalPosition)) return;
+    // WS_EX_TOOLWINDOW uses screen coordinates even for rcNormalPosition.
+    auto current=workspace::Placement::capture(wp.rcNormalPosition,g,dpi,IsZoomed(panel)!=FALSE);
+    if(current==placement) return;
+    if(current.write(settingsPath.c_str())) placement=current;
+    else log(L"Could not save WindowPlacement");
+}
+void rememberPage() {
+    std::wstring key=L"catalog";
+    if(resume && view==View::settings) key=L"settings";
+    if(resume && view==View::plugin) key=workspace::pluginKey(plugins.at(active).id);
+    if(!WritePrivateProfileStringW(L"Hub",L"LastPage",key.c_str(),settingsPath.c_str()))
+        log(L"Could not save LastPage");
 }
 void fonts() {
     int size=px(14);
@@ -300,14 +322,18 @@ void cancelRecording() {
     if(!shortcuts.recording) return;
     shortcuts.recording=0;shortcuts.sample();notice.clear();bindingLabels();
 }
-void selectView(View next,WphHandle handle=0) {
+void selectView(View next,WphHandle handle=0,bool restoring=false) {
     if(inCallback || (handle && !plugins.contains(handle))) return;
     CallbackScope transition;
+    waitingPage.clear();
     cancelRecording();stopPending();
     if(handle && active==handle && view==next) {
         resetSearch();refreshRows(false);updateControls();return;
     }
     view=next;active=handle;failed=false;notice.clear();
+    // Record explicit navigation here. Cleanup, unregister and WebView
+    // parking can all happen during shutdown and must not erase it.
+    if(resume && !restoring) rememberPage();
     clearPage();
     if(handle) lastVisited=handle;
     resetSearch();
@@ -317,7 +343,21 @@ void selectView(View next,WphHandle handle=0) {
     updateControls();
     if(!GetFocus() || !IsWindowVisible(GetFocus())) SetFocus(rows.empty()?ctrl(Settings):ctrl(Library));
 }
+void restorePage() {
+    if(waitingPage.empty() || !resume || !home() || inCallback) return;
+    registrationChanged=false;
+    if(waitingPage==L"settings") {selectView(View::settings,0,true);return;}
+    // Resolve again outside the registration callback. Never invoke an
+    // independent window's open callback when restoring its entry.
+    for(const auto& [handle,p]:plugins) {
+        if(workspace::pluginKey(p.id)==waitingPage) {
+            selectView(View::plugin,handle,true);
+            return;
+        }
+    }
+}
 void search() {
+    waitingPage.clear();
     if(plugins.empty()) return;
     if(narrow()) {
         searchExpanded=true;updateControls();
@@ -335,16 +375,24 @@ void hide() {
     if(hadFocus && IsWindow(game)) SetForegroundWindow(game);
 }
 void show() {
+    int command=SW_SHOW;
     if(initialPosition) {
-        RECT g{},p{};GetWindowRect(game,&g);GetWindowRect(panel,&p);
-        int w=p.right-p.left,h=p.bottom-p.top;
-        SetWindowPos(panel,nullptr,(g.left+g.right-w)/2,(g.top+g.bottom-h)/2,
-            0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        initialPosition=false;
+        RECT g{};GetWindowRect(game,&g);
+        auto monitor=MonitorFromWindow(game,MONITOR_DEFAULTTONEAREST);
+        MONITORINFO info{sizeof(info)};
+        if(!GetMonitorInfoW(monitor,&info)) info.rcWork=g;
+        if(MonitorFromWindow(panel,MONITOR_DEFAULTTONEAREST)!=monitor)
+            SetWindowPos(panel,nullptr,info.rcWork.left,info.rcWork.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
+        dpi=GetDpiForWindow(panel);if(!dpi) dpi=96;
+        auto r=placement.fit(g,info.rcWork,dpi);
+        SetWindowPos(panel,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,
+            SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
+        if(placement.maximized) command=SW_SHOWMAXIMIZED;
     }
+    restorePage();
     if(!resume && !failed && !home()) selectView(View::library);
     CallbackScope transition;
-    ShowWindow(panel,SW_SHOW);SetForegroundWindow(panel);
+    ShowWindow(panel,command);initialPosition=false;SetForegroundWindow(panel);
     overlays::tick(shortcuts);
     SetFocus(view==View::settings?ctrl(Binding):(plugins.empty()?ctrl(Settings):ctrl(Library)));
 }
@@ -463,7 +511,7 @@ void paintSettings(Canvas c) {
     c.label(L"/",box(x+w-233,y+41,16,h),14,muted,roman,600,center);
     section(L"工作区",y+h+61);
     int start=y+100+h;
-    const wchar_t* captions[]={L"再次唤起时返回上次页面",L"使用精简侧栏",L"插件页外边距"};
+    const wchar_t* captions[]={L"再次唤起时返回上次页面（包括重启游戏后）",L"使用精简侧栏",L"插件页外边距"};
     for(int i=0;i<3;i++) {
         int row=start+h*i;
         c.label(captions[i],box(x,row,w-65,h),14,ink);
@@ -649,6 +697,8 @@ void tooltip(HWND list) {
     SendMessageW(tip,TTM_SETDELAYTIME,TTDT_INITIAL,360);
 }
 LRESULT CALLBACK listProc(HWND window,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWORD_PTR) {
+    if(msg==WM_LBUTTONDOWN || msg==WM_KEYDOWN || msg==WM_MOUSEWHEEL || msg==WM_VSCROLL)
+        waitingPage.clear();
     if(msg==WM_KEYDOWN || msg==WM_CHAR) {
         keyboardSelection=true;
         auto result=DefSubclassProc(window,msg,wp,lp);
@@ -685,6 +735,8 @@ void fold(bool on) {
     if(GetFocus()==ctrl(Search) && narrow()) SetFocus(ctrl(Fold));
 }
 void command(int id,int event) {
+    if((id==Search && (event==EN_SETFOCUS || (event==EN_CHANGE && !clearing))) ||
+       (id==Library && event==LBN_SELCHANGE)) waitingPage.clear();
     // A synchronous selection may arrive while COM pumps sent messages.
     // Preserve the latest target by handle, never an index or a plugin pointer.
     if(inCallback && id==Library && event==LBN_SELCHANGE) {
@@ -724,7 +776,7 @@ void command(int id,int event) {
         if(save(L"ReleaseWeb",!releaseWeb)) releaseWeb=!releaseWeb;
         InvalidateRect(ctrl(ReleaseWeb),nullptr,FALSE);break;
     case Resume:
-        if(save(L"Resume",!resume)) resume=!resume;
+        if(save(L"Resume",!resume)) {resume=!resume;waitingPage.clear();rememberPage();}
         EnableWindow(ctrl(ReleaseWeb),resume);
         InvalidateRect(ctrl(Resume),nullptr,FALSE);break;
     }
@@ -772,11 +824,14 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
     }
     case WM_GETMINMAXINFO: {
         auto mm=reinterpret_cast<MINMAXINFO*>(lp);
-        mm->ptMinTrackSize={MulDiv(590,dpi,96),MulDiv(350,dpi,96)};
+        mm->ptMinTrackSize={MulDiv(workspace::minWidth,dpi,96),MulDiv(workspace::minHeight,dpi,96)};
         return 0;
     }
+    case WM_ENTERSIZEMOVE:moving=true;break;
+    case WM_EXITSIZEMOVE:moving=false;rememberPlacement();break;
     case WM_SIZE:
         if(panel && wp!=SIZE_MINIMIZED) {
+            if(wp==SIZE_RESTORED || wp==SIZE_MAXIMIZED) rememberPlacement();
             layout();
             if(IsWindowVisible(panel))
                 RedrawWindow(panel,nullptr,nullptr,RDW_UPDATENOW|RDW_ALLCHILDREN);
@@ -784,12 +839,16 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     case WM_DPICHANGED: {
         dpi=HIWORD(wp);RECT r=*reinterpret_cast<RECT*>(lp);
+        changingDpi=true;
         SetWindowPos(window,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
+        changingDpi=false;
         layout();return 0;
     }
     case WM_TIMER:
         if(wp==1) {
             pollKey();overlays::tick(shortcuts);
+            if(registrationChanged && !waitingPage.empty() && IsWindowVisible(panel) &&
+               !moving && !overlays::resizing() && GetForegroundWindow()==panel) restorePage();
             if(web::tick(releaseWeb,!resume)) {webReady=false;webParked=true;}
             if(webParked && !inCallback && IsWindowVisible(panel) && view==View::plugin) {
                 // Recreate from the still-registered descriptor, with a new generation.
@@ -900,7 +959,7 @@ void initialize() {
     RECT g{};GetWindowRect(game,&g);
     panel=CreateWindowExW(WS_EX_TOOLWINDOW|WS_EX_CONTROLPARENT,cls.lpszClassName,L"World Plugin Hub",
         WS_POPUP|WS_THICKFRAME|WS_MAXIMIZEBOX|WS_CLIPCHILDREN,g.left,g.top,
-        std::min(px(defaultWidth),int(g.right-g.left)),std::min(px(defaultHeight),int(g.bottom-g.top)),
+        std::min(px(workspace::defaultWidth),int(g.right-g.left)),std::min(px(workspace::defaultHeight),int(g.bottom-g.top)),
         game,nullptr,instance,nullptr);
     if(!panel) throw std::runtime_error("panel window");
     child(Search,L"EDIT",L"",ES_AUTOHSCROLL);
@@ -921,12 +980,14 @@ void initialize() {
     child(Fold,L"BUTTON",L"收起侧栏",BS_OWNERDRAW);
     child(Find,L"BUTTON",L"搜索插件",BS_OWNERDRAW);
     child(Clear,L"BUTTON",L"清空搜索",BS_OWNERDRAW);
-    child(Resume,L"BUTTON",L"再次唤起时返回上次页面",BS_OWNERDRAW);
+    child(Resume,L"BUTTON",L"再次唤起时返回上次页面（包括重启游戏后）",BS_OWNERDRAW);
     child(Compact,L"BUTTON",L"使用精简侧栏",BS_OWNERDRAW);
     child(ReleaseWeb,L"BUTTON",L"收起 10 秒后强制释放网页",BS_OWNERDRAW);
     releaseWeb=GetPrivateProfileIntW(L"Hub",L"ReleaseWeb",0,settingsPath.c_str())!=0;
     child(Inset,TRACKBAR_CLASSW,L"插件页外边距",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
     resume=GetPrivateProfileIntW(L"Hub",L"Resume",1,settingsPath.c_str())!=0;
+    placement=workspace::Placement::read(settingsPath.c_str());
+    if(resume) waitingPage=workspace::readPage(settingsPath.c_str());
     compact=GetPrivateProfileIntW(L"Hub",L"Compact",0,settingsPath.c_str())!=0;
     margin=std::clamp(int(GetPrivateProfileIntW(L"Hub",L"Margin",0,settingsPath.c_str())),0,32)/4*4;
     SendMessageW(ctrl(Inset),TBM_SETRANGE,FALSE,MAKELONG(0,8));
@@ -943,6 +1004,7 @@ void prepareIndex(WphHandle omit) {buildIndex(omit);}
 void changed(WphHandle removed) noexcept {
     // The only throwing index work ran before commit. No window call is
     // allowed while active or the list still refers to a removed handle.
+    if(!removed && !waitingPage.empty()) registrationChanged=true;
     if(removed==lastVisited) lastVisited=0;
     bool returnHome=removed && removed==active;
     if(returnHome) {active=0;view=View::library;failed=false;notice.clear();}

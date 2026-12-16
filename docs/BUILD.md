@@ -26,7 +26,8 @@ if ($LASTEXITCODE -ne 0) { throw '构建失败' }
 
 ```powershell
 & ./package.ps1 -BuildDir $build -OutputDir $dist
-Get-Content (Join-Path $dist 'SHA256SUMS-v1.0.0.txt')
+$version = (Get-Content -Raw ./VERSION).Trim()
+Get-Content (Join-Path $dist "SHA256SUMS-v$version.txt")
 ```
 
 更新版本时，先修改 [VERSION](../VERSION)，同步 README、使用说明、更新日志、接入文档及技能。若 SDK 文件改变，应一并更新 `skills/world-plugin-hub/assets/sdk` 中对应的副本。
