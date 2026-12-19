@@ -1,4 +1,5 @@
 #include "hub.h"
+#include "compat.h"
 #include "wph_version.h"
 #include "paint.h"
 #include "keys.h"
@@ -46,7 +47,7 @@ struct Entry {
 };
 std::vector<Entry> entries;
 std::vector<size_t> rows;
-std::wstring notice,tipText;
+std::wstring notice,tipText,versions;
 HWND content{},page{},tip{};
 HFONT bodyFont{};
 HBRUSH railBrush{};
@@ -383,7 +384,10 @@ void selectView(View next,WphHandle handle=0,bool restoring=false) {
     if(handle) lastVisited=handle;
     resetSearch();
     if(handle && !plugins.at(handle).open) mount();
-    if(view==View::settings) bindingLabels();
+    if(view==View::settings) {
+        bindingLabels();
+        versions=compat::systemVersion()+L"   ·   WebView2 "+web::runtimeVersion();
+    }
     refreshRows(false);
     updateControls();
     if(!GetFocus() || !IsWindowVisible(GetFocus())) SetFocus(rows.empty()?ctrl(Settings):ctrl(Library));
@@ -429,7 +433,7 @@ void show() {
         if(!GetMonitorInfoW(monitor,&info)) info.rcWork=g;
         if(MonitorFromWindow(panel,MONITOR_DEFAULTTONEAREST)!=monitor)
             SetWindowPos(panel,nullptr,info.rcWork.left,info.rcWork.top,0,0,SWP_NOSIZE|SWP_NOZORDER|SWP_NOACTIVATE);
-        dpi=GetDpiForWindow(panel);if(!dpi) dpi=96;
+        dpi=compat::windowDpi(panel);
         auto r=placement.fit(g,info.rcWork,dpi);
         SetWindowPos(panel,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,
             SWP_NOZORDER|SWP_NOACTIVATE|SWP_NOCOPYBITS);
@@ -556,6 +560,7 @@ void paintSettings(Canvas c) {
     c.label(L"唤起与收起平台",box(x,y+42,w-342,h),14,ink);
     c.label(L"/",box(x+w-233,y+41,16,h),14,muted,roman,600,center);
     section(L"工作区",y+h+61);
+    c.label(versions,box(x+92,y+h+61,w-92,32),12,muted,sans,400,right);
     int start=y+100+h;
     const wchar_t* captions[]={L"再次唤起时返回上次页面（包括重启游戏后）",L"使用精简侧栏",L"插件页外边距"};
     for(int i=0;i<3;i++) {
@@ -890,7 +895,8 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
         }
         return 0;
     case WM_DPICHANGED: {
-        dpi=HIWORD(wp);RECT r=*reinterpret_cast<RECT*>(lp);
+        dpi=HIWORD(wp)?HIWORD(wp):compat::windowDpi(window);
+        RECT r=*reinterpret_cast<RECT*>(lp);
         changingDpi=true;
         SetWindowPos(window,nullptr,r.left,r.top,r.right-r.left,r.bottom-r.top,SWP_NOZORDER|SWP_NOACTIVATE);
         changingDpi=false;
@@ -999,9 +1005,10 @@ BOOL CALLBACK findGame(HWND w,LPARAM) {
     game=w;return FALSE;
 }
 void initialize() {
-    SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
+    const auto awareness=compat::initThreadDpi();
     while(!game) {EnumWindows(findGame,0);if(!game) Sleep(300);}
-    dpi=GetDpiForWindow(game);if(!dpi) dpi=96;
+    dpi=compat::windowDpi(game);
+    log(compat::systemVersion()+L"; DPI thread="+awareness+L"; initial DPI="+std::to_wstring(dpi));
 
     INITCOMMONCONTROLSEX cc{sizeof(cc),ICC_BAR_CLASSES|ICC_WIN95_CLASSES};
     InitCommonControlsEx(&cc);

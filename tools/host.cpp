@@ -13,6 +13,8 @@ extern "C" WphResult WINAPI WebStop();
 #include <array>
 #include <thread>
 #include <commctrl.h>
+#include <fstream>
+#include <tlhelp32.h>
 
 extern "C" WphResult WINAPI ControlsStart(HINSTANCE);
 extern "C" WphResult WINAPI ControlsStop();
@@ -61,8 +63,11 @@ HWND findPage() {
 #include "integration.h"
 #include "restart.h"
 #include "opacity.h"
+#include "compatibility.h"
 DWORD WINAPI test(void*) {
     try {
+        if(mode==L"--dpi-missing") simulate(L"no-dpi");
+        if(mode==L"--dpi-v1") simulate(L"PMv2");
         auto example=LoadLibraryW(L"Example.dll");
         if(!example) throw std::runtime_error("missing Example.dll");
         auto start=symbol<WphResult(WINAPI*)(HINSTANCE)>(example,"ExampleTryRegister");
@@ -82,6 +87,9 @@ DWORD WINAPI test(void*) {
         }
         check(panel!=nullptr,"Hub owned by test window");
         check(ControlsStart(GetModuleHandleW(nullptr))==WPH_OK,"optional SDK form registers");
+        if(mode.starts_with(L"--dpi-") || mode==L"--compat" || mode==L"--optional" || mode==L"--release") {
+            compatibilityTest();PostMessageW(game,WM_APP,0,0);return 0;
+        }
         if(mode.starts_with(L"--opacity")) {
             opacityTest();PostMessageW(game,WM_APP,0,0);return 0;
         }

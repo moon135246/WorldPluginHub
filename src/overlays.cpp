@@ -1,4 +1,5 @@
 #include "overlays.h"
+#include "compat.h"
 #include "wph_version.h"
 #include "paint.h"
 #include "workspace.h"
@@ -124,7 +125,7 @@ void tick(const Shortcuts& keys) {
     auto elapsed=now-since-1300;
     if(elapsed>=9000) {dismiss();return;}
     if(!hint) {
-        hintScale=std::min(GetDpiForWindow(game)/96.f,(g.right-g.left)/344.f);
+        hintScale=std::min(compat::windowDpi(game)/96.f,(g.right-g.left)/344.f);
         hintKeys=keys.text();
         hint=popup(hintClass,game,WS_EX_LAYERED|WS_EX_TRANSPARENT);
         if(!hint) {dismiss();return;}
@@ -159,7 +160,7 @@ bool beginResize(int edge,POINT at) {
 void drag(POINT at) {
     if(!tracking) return;
     RECT r=initial;
-    int dpi=GetDpiForWindow(panel);
+    int dpi=compat::windowDpi(panel);
     int mw=MulDiv(workspace::minWidth,dpi,96),mh=MulDiv(workspace::minHeight,dpi,96);
     if(side==HTLEFT || side==HTTOPLEFT || side==HTBOTTOMLEFT)
         r.left=std::min(r.left+at.x-start.x,r.right-mw);

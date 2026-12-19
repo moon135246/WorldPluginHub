@@ -10,6 +10,9 @@ $output = [IO.Directory]::CreateDirectory([IO.Path]::GetFullPath($OutputDir)).Fu
 $version = [IO.File]::ReadAllText((Join-Path $PSScriptRoot 'VERSION')).Trim()
 if ($version -notmatch '^\d+\.\d+\.\d+$') { throw 'Expected major.minor.patch in VERSION' }
 $dll = Get-Item -LiteralPath (Join-Path $build 'WorldPluginHub.dll')
+$binary = [Text.Encoding]::Latin1.GetString([IO.File]::ReadAllBytes($dll.FullName))
+$testMarker = [Text.Encoding]::Latin1.GetString([Text.Encoding]::Unicode.GetBytes('WPH_TEST_FAIL'))
+if ($binary.Contains($testMarker)) { throw 'Refusing to package a fault simulation DLL' }
 $info = $dll.VersionInfo
 if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or
     "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$version.0") {

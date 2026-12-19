@@ -34,6 +34,7 @@ void changed(WphHandle removed) noexcept;
 void webStatus(bool ready, const wchar_t* error);
 bool toggleKey(int vk);
 namespace web {
+std::wstring runtimeVersion();
 constexpr UINT wake=WM_APP+61, dismiss=WM_APP+62;
 void mount(WphHandle handle,const std::wstring& root,bool messages);
 void close();

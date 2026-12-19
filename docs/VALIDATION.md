@@ -1,5 +1,15 @@
 # 验证范围
 
+## 1.0.2 兼容性验证（未发布）
+
+本机 Windows 11（Build 22631）x64、WebView2 135.0.3179.54。使用隔离桌面的模拟宿主和独立缓存。未启动 Steam 游戏，未切换旧系统或安装旧版 Runtime。当前结果不代表支持某个最低版本。
+
+- 玩家 DLL 经 `dumpbin /imports` 核对，未静态导入 `GetDpiForWindow`、`SetThreadDpiAwarenessContext`。未调整进程 DPI 感知模式。既有插件和游戏加载器的导入不在这项检查范围内。
+- 正常环境覆盖原生 ABI、配置、面板不透明度、跨进程恢复、网页消息往返、重复挂载、旧来源与旧代次隔离。测试页先读取本地 Worker 脚本，再确认 CSP 拒绝启动该 Worker。另检查不安全资源目录、隐藏、唤醒和释放。
+- 每项测试使用独立副本，包含宿主、`Example.dll`、`Lifetime.dll`、`audit`、`web` 及对应的 `WorldPluginHub.dll`。将当前进程的 `WEBVIEW2_USER_DATA_FOLDER` 设为该副本下的专用绝对路径。不要覆盖游戏目录或全局浏览器配置。
+- 玩家 DLL 的 `--release` 检查查看设置不启动浏览器，隐藏前后回包、满 10 秒释放与新代次重建，以及撤销释放许可后保留草稿。`--no-runtime` 使用进程内的 `WEBVIEW2_BROWSER_EXECUTABLE_FOLDER` 指向不存在的目录，模拟找不到 Runtime。`--unsafe` 需要在 `audit` 中创建指向 `private.txt` 的硬链接 `linked.json`，测试会移除此链接并重试。
+- 仅在[测试专用 DLL](BUILD.md#测试)中使用 `--dpi-missing`、`--dpi-v1` 模拟缺少两个 DPI 入口和拒绝 PMv2，检查线程回退、缩放通知、最小尺寸及原生页面。`--compat` 注入 12 种失败，检测失败阶段、HRESULT、控制器关闭、导航与消息桥未启用、原生页可用和修复后重试。`--optional` 模拟休眠、内存目标接口同时缺失，验证正常通信及延时释放。这是受控的接口故障模拟，不代表旧版浏览器必然提供相同的接口组合。
+
 ## 1.0.2
 
 在 Windows x64 隔离桌面上，基础宿主 41 项、WebView2 24 项、不透明度 24 项、重启恢复 10 项和越界恢复 10 项通过。各组包含共同的启动检查。另有 28 项离线检查通过。未启动 Steam 游戏。

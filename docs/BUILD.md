@@ -22,6 +22,8 @@ if ($LASTEXITCODE -ne 0) { throw '构建失败' }
 
 详见[验证范围](VALIDATION.md)。测试宿主与游戏同名，请在游戏退出后，从独立构建目录运行，勿复制到游戏目录。`WorldPluginHub.Test.dll`、`Example.dll`、`Lifetime.dll` 和示例网页只用于开发测试。
 
+`test` 还会生成 `WorldPluginHub.Fault.dll`，专用于隔离宿主的故障模拟。请将它与玩家 DLL 分开存放。只能在新建的独立测试目录中把它复制为 `WorldPluginHub.dll`，测试结束后不要将这个目录当作打包来源。打包脚本会检查测试标记。
+
 ## 打包
 
 ```powershell

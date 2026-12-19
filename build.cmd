@@ -20,13 +20,20 @@ pushd "%OUT%" || exit /b 1
 set "FLAGS=/nologo /std:c++20 /utf-8 /O2 /MT /W4 /EHsc /DUNICODE /D_UNICODE /DNOMINMAX /D_WIN32_WINNT=0x0A00"
 rc /nologo /I . /I "%SRC%assets" /fo art.res "%SRC%src\assets.rc"
 if errorlevel 1 exit /b 1
-cl %FLAGS% /I . /I "sdk\build\native\include" /LD "%SRC%src\web.cpp" "%SRC%src\main.cpp" "%SRC%src\api.cpp" "%SRC%src\panel.cpp" "%SRC%src\paint.cpp" "%SRC%src\overlays.cpp" art.res /FeWorldPluginHub.dll /link user32.lib gdi32.lib comctl32.lib d2d1.lib dwrite.lib windowscodecs.lib ole32.lib shlwapi.lib shell32.lib version.lib advapi32.lib "sdk\build\native\x64\WebView2LoaderStatic.lib"
+set HUB_SOURCES="%SRC%src\web.cpp" "%SRC%src\main.cpp" "%SRC%src\api.cpp" "%SRC%src\panel.cpp" "%SRC%src\paint.cpp" "%SRC%src\overlays.cpp" art.res
+set HUB_LIBS=user32.lib gdi32.lib comctl32.lib d2d1.lib dwrite.lib windowscodecs.lib ole32.lib shlwapi.lib shell32.lib version.lib advapi32.lib "sdk\build\native\x64\WebView2LoaderStatic.lib"
+cl %FLAGS% /I . /I "sdk\build\native\include" /LD %HUB_SOURCES% /FeWorldPluginHub.dll /link %HUB_LIBS%
 if errorlevel 1 exit /b 1
 if /i "%~2"=="test" (
+    rem Only the separately named test DLL supports simulated failures.
+    if not exist "fault" mkdir "fault"
+    cl %FLAGS% /DWPH_COMPAT_TEST /I . /I "sdk\build\native\include" /LD %HUB_SOURCES% /Fofault\ /FeWorldPluginHub.Fault.dll /link %HUB_LIBS%
+    if errorlevel 1 exit /b 1
     if not exist "audit" mkdir "audit"
     if not exist "web" mkdir "web"
     copy /Y "%SRC%sdk\web\*" "web\" >nul
     copy /Y "%SRC%tools\audit.js" "audit\audit.js" >nul
+    echo self.postMessage^('started'^)^;> "audit\worker.js"
     echo ^<!doctype html^>^<meta charset="utf-8"^>^<script src="audit.js"^>^</script^> > "audit\index.html"
     echo private > "audit\private.txt"
     cl %FLAGS% /LD "%SRC%tools\lifetime.cpp" /FeLifetime.dll /link user32.lib gdi32.lib comctl32.lib

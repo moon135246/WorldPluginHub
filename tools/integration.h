@@ -11,7 +11,7 @@ void WINAPI onWeb(WphHandle h,uint64_t g,const char* name,const char* text,void*
         generation=g;
         reentry=web->unregister_plugin(h);
         response=web->post(h,g,"state",(std::string(text)+"|"+previous).c_str());
-    } else if(!strcmp(name,"result") && !strncmp(text,"4|https://wph-",14) &&
+    } else if(!strcmp(name,"result") && !strncmp(text,"5|https://wph-",14) &&
               previous!=text+2 && generation==g) {
         previous=text+2;
         ++reports;
