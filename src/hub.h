@@ -31,10 +31,16 @@ struct CallbackScope {
 };
 void prepareIndex(WphHandle omit);
 void changed(WphHandle removed) noexcept;
-void webStatus(bool ready, const wchar_t* error);
+struct WebFailure {
+    const wchar_t* message;
+    bool missingSecurityInterface;
+    constexpr WebFailure(const wchar_t* text=nullptr,bool missing=false):
+        message(text),missingSecurityInterface(missing) {}
+    explicit operator bool() const {return message!=nullptr;}
+};
+void webStatus(WebFailure failure={});
 bool toggleKey(int vk);
 namespace web {
-std::wstring runtimeVersion();
 constexpr UINT wake=WM_APP+61, dismiss=WM_APP+62;
 void mount(WphHandle handle,const std::wstring& root,bool messages);
 void close();

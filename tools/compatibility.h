@@ -21,11 +21,13 @@ bool browserChild() {
     return found;
 }
 void compatibilityTest() {
+    auto downloadVisible=[] {return IsWindowVisible(GetDlgItem(panel,130))!=FALSE;};
     ShowWindowAsync(panel,SW_SHOW);
     check(until([]{return IsWindowVisible(panel)!=FALSE;}),"panel visible");
     click(112);Sleep(200);
     check(IsWindowVisible(GetDlgItem(panel,128)) && !browserChild() &&
         runtimeLog().find("WebView2 runtime=")==std::string::npos,"settings do not start WebView2");
+    check(!downloadVisible(),"no update link in settings");
     if(mode.starts_with(L"--dpi-")) {
         const bool legacy=mode==L"--dpi-missing";
         auto msg=runtimeLog();
@@ -73,18 +75,28 @@ void compatibilityTest() {
             if(g==3) stage="ICoreWebView2Environment.CreateCoreWebView2Controller";
             const char* hr=g==1?"80070002":g==2?"80070005":g==3?"80004005":g<=6?"80004002":"80070005";
             check(delta.find(stage+", HRESULT 0x"+hr)!=std::string::npos,"stage and HRESULT logged");
+            const bool missing=stage=="ICoreWebView2_22" || stage=="ICoreWebView2Controller4" ||
+                stage=="ICoreWebView2Settings4";
+            check(downloadVisible()==missing && (delta.find("更新")!=std::string::npos)==missing,
+                "update instructions only for missing mandatory security interfaces");
+            if(missing) {
+                check(delta.find("Microsoft Edge WebView2 Runtime")!=std::string::npos &&
+                    delta.find("无需升级 Windows 或 Edge 浏览器")!=std::string::npos &&
+                    delta.find("Evergreen 独立安装程序（x64）")!=std::string::npos,
+                    "update targets the standalone runtime and explains how to install it");
+            }
             check(!generation && !reports && !bad && delta.find("[test] Navigate")==std::string::npos &&
                 delta.find("bridge enabled")==std::string::npos &&
                 web->post(h,g,"probe","7")==WPH_NOT_FOUND,"no navigation, bridge, callback or reply");
             if(g>3) check(delta.find("controller closed")!=std::string::npos,"partial controller closed");
             if(g<std::size(cases)) {
                 select(L"接入示例");
-                check(findPage() && !retry(),"native page survives failure");
+                check(findPage() && !retry() && !downloadVisible(),"native page survives failure without update prompt");
             }
         }
         simulate(nullptr);
         click(114);
-        check(until([]{return reports==1;},20000) && !bad && generation>g && !retry(),
+        check(until([]{return reports==1;},20000) && !bad && generation>g && !retry() && !downloadVisible(),
             "retry after repair restores isolated two-way messaging");
         check(runtimeLog().find("[test] bridge enabled")!=std::string::npos &&
               runtimeLog().find("[test] Navigate")!=std::string::npos,"positive control for instrumentation");
@@ -95,6 +107,7 @@ void compatibilityTest() {
     if(reduced) simulate(L"no-memory");
     select(d.name);
     check(until([]{return reports==1;},20000) && !bad,"origin, Worker CSP and web handshake");
+    check(!downloadVisible(),"no update link on a working page");
     auto first=generation.load();
     if(reduced) {
         auto msg=runtimeLog();

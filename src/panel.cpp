@@ -21,7 +21,7 @@ namespace {
 constexpr int top=46,bottom=34;
 enum Control { Search=110, Library, Settings, Close, Action, Binding, ResetKeys, Catalog,
                Fold, Find, Clear, Resume, Compact, Inset, ReleaseWeb, SecondKey, RemoveKey, Startup,
-               Opacity, ResetOpacity };
+               Opacity, ResetOpacity, CopyRuntimeLink };
 enum class View { library, settings, plugin };
 Shortcuts shortcuts;
 bool showHint=true;
@@ -47,7 +47,7 @@ struct Entry {
 };
 std::vector<Entry> entries;
 std::vector<size_t> rows;
-std::wstring notice,tipText,versions;
+std::wstring notice,tipText;
 HWND content{},page{},tip{};
 HFONT bodyFont{};
 HBRUSH railBrush{};
@@ -70,7 +70,26 @@ void child(int id,const wchar_t* cls,const wchar_t* title,DWORD style) {
 }
 bool keyboardSelection=false;
 bool webReady=false,webParked=false,releaseWeb=false;
-const wchar_t* webError{};
+WebFailure webError;
+constexpr auto copyLinkLabel=L"复制微软下载链接";
+// Only this native button can copy the fixed URL. No plugin-supplied URL,
+// automatic navigation or installer launch is involved.
+bool copyRuntimeLink() {
+    constexpr wchar_t url[]=L"https://developer.microsoft.com/microsoft-edge/webview2/#download-section";
+    auto data=GlobalAlloc(GMEM_MOVEABLE,sizeof(url));
+    if(!data) return false;
+    void* bytes=GlobalLock(data);
+    if(!bytes) {GlobalFree(data);return false;}
+    CopyMemory(bytes,url,sizeof(url));
+    GlobalUnlock(data);
+    bool copied=false;
+    if(OpenClipboard(panel)) {
+        copied=EmptyClipboard() && SetClipboardData(CF_UNICODETEXT,data);
+        CloseClipboard();
+    }
+    if(!copied) GlobalFree(data);
+    return copied;
+}
 WphHandle pendingRow{};
 LRESULT CALLBACK guardPage(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR) {
     CallbackScope scope;
@@ -217,6 +236,7 @@ void layout() {
     move(ctrl(Opacity),edge-222,group+lineHeight*3+(lineHeight-29)/2,171,29);
     move(ctrl(ResetOpacity),edge-323,group+lineHeight*3+(lineHeight-28)/2,88,28);
     move(ctrl(Action),settingsX,top+171,180,36);
+    move(ctrl(CopyRuntimeLink),settingsX+192,top+171,180,36);
     const int gap=MulDiv(margin,dpi,96);
     // Leave the right hit target with the frame even for zero-margin child
     // and WebView pages. Their own HWND would otherwise consume this edge.
@@ -243,6 +263,7 @@ void updateControls() {
     for(int id:{Binding,SecondKey,RemoveKey,ResetKeys,Resume,Compact,Inset,Opacity,ResetOpacity,ReleaseWeb,Startup}) visible(id,prefs);
     EnableWindow(ctrl(ReleaseWeb),resume);
     visible(Action,action);
+    visible(CopyRuntimeLink,action && webError.missingSecurityInterface);
     if(action) SetWindowTextW(ctrl(Action),failed?L"重新打开":L"打开插件窗口");
     SetWindowTextW(ctrl(Fold),narrow()?L"展开侧栏":L"收起侧栏");
     RedrawWindow(panel,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
@@ -320,7 +341,7 @@ void refreshRows(bool resize=true) {
 }
 void clearPage() {
     CallbackScope scope;
-    web::close();webReady=false;webParked=false;webError=nullptr;
+    web::close();webReady=false;webParked=false;webError={};
     HWND previous=content;
     content=nullptr;page=nullptr;
     if(previous) DestroyWindow(previous);
@@ -384,10 +405,7 @@ void selectView(View next,WphHandle handle=0,bool restoring=false) {
     if(handle) lastVisited=handle;
     resetSearch();
     if(handle && !plugins.at(handle).open) mount();
-    if(view==View::settings) {
-        bindingLabels();
-        versions=compat::systemVersion()+L"   ·   WebView2 "+web::runtimeVersion();
-    }
+    if(view==View::settings) bindingLabels();
     refreshRows(false);
     updateControls();
     if(!GetFocus() || !IsWindowVisible(GetFocus())) SetFocus(rows.empty()?ctrl(Settings):ctrl(Library));
@@ -560,7 +578,6 @@ void paintSettings(Canvas c) {
     c.label(L"唤起与收起平台",box(x,y+42,w-342,h),14,ink);
     c.label(L"/",box(x+w-233,y+41,16,h),14,muted,roman,600,center);
     section(L"工作区",y+h+61);
-    c.label(versions,box(x+92,y+h+61,w-92,32),12,muted,sans,400,right);
     int start=y+100+h;
     const wchar_t* captions[]={L"再次唤起时返回上次页面（包括重启游戏后）",L"使用精简侧栏",L"插件页外边距"};
     for(int i=0;i<3;i++) {
@@ -608,8 +625,10 @@ void paint(Canvas c) {
         if(view==View::settings) paintSettings(c);
         else if(!page && !webReady) {
             const auto& p=plugins.at(active);
-            c.label(failed?L"未能打开插件":(p.open?L"独立窗口":L"正在打开网页…"),box(settingsX,top+46,settingsW,36),23,ink,serif,900);
-            auto desc=failed?(webError?webError:L"请重试，或检查该插件的运行日志。"):p.description;
+            auto heading=failed?L"未能打开插件":(p.open?L"独立窗口":L"正在打开网页…");
+            if(webError.missingSecurityInterface) heading=L"需要更新 WebView2 Runtime";
+            c.label(heading,box(settingsX,top+46,settingsW,36),23,ink,serif,900);
+            auto desc=failed?(webError?webError.message:L"请重试，或检查该插件的运行日志。"):p.description;
             c.label(desc,box(settingsX,top+86,settingsW,70),14,muted,sans,400,DWRITE_TEXT_ALIGNMENT_LEADING,0,true);
         }
     }
@@ -825,6 +844,12 @@ void command(int id,int event) {
         if(save(L"StartupHint",!showHint)) showHint=!showHint;
         InvalidateRect(ctrl(Startup),nullptr,FALSE);break;
     case Action:performAction();break;
+    case CopyRuntimeLink:
+        if(webError.missingSecurityInterface && IsWindowVisible(ctrl(CopyRuntimeLink))) {
+            CallbackScope scope;
+            SetWindowTextW(ctrl(CopyRuntimeLink),copyRuntimeLink()?L"已复制下载链接":L"复制失败，请重试");
+        }
+        break;
     case Compact:fold(!compact);break;
     case Fold:fold(!narrow());break;
     case Find:search();break;
@@ -1033,6 +1058,7 @@ void initialize() {
     child(Settings,L"BUTTON",L"平台设置",BS_OWNERDRAW);
     child(Close,L"BUTTON",L"关闭",BS_OWNERDRAW);
     child(Action,L"BUTTON",L"打开插件窗口",BS_OWNERDRAW);
+    child(CopyRuntimeLink,L"BUTTON",copyLinkLabel,BS_OWNERDRAW);
     child(Binding,L"BUTTON",L"主按键",BS_OWNERDRAW);
     child(SecondKey,L"BUTTON",L"第二按键",BS_OWNERDRAW);
     child(RemoveKey,L"BUTTON",L"移除第二按键",BS_OWNERDRAW);
@@ -1091,10 +1117,12 @@ void changed(WphHandle removed) noexcept {
         InvalidateRect(panel,nullptr,FALSE);
     }
 }
-void webStatus(bool ready,const wchar_t* error) {
-    webReady=ready;failed=error!=nullptr;webError=error;
+void webStatus(WebFailure error) {
+    webReady=!error;failed=bool(error);webError=error;
     visible(Action,failed);
     if(failed) SetWindowTextW(ctrl(Action),L"重新打开");
+    if(error.missingSecurityInterface) SetWindowTextW(ctrl(CopyRuntimeLink),copyLinkLabel);
+    visible(CopyRuntimeLink,error.missingSecurityInterface);
     InvalidateRect(panel,nullptr,FALSE);
 }
 bool toggleKey(int vk){return shortcuts.keys.has(vk) && Shortcuts::plain(false);}

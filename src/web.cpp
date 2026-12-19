@@ -24,7 +24,7 @@ struct Page {
     ULONGLONG navigation{},deadline{},hiddenSince{};
     Rest rest=Rest::awake;
     bool lowMemory{},canUnload{};
-    const wchar_t* error{};
+    WebFailure error;
     const wchar_t* stage{};
     HRESULT code{};
     std::deque<Message> inbox;
@@ -48,9 +48,9 @@ RECT bounds{};
 bool showing{},deferred{};
 Page* current() {return state?state->page.get():nullptr;}
 void signal(){PostMessageW(panel,wake,0,0);}
-void fail(const wchar_t* message,HRESULT code=E_FAIL,const wchar_t* stage=L"page") {
+void fail(WebFailure error,HRESULT code=E_FAIL,const wchar_t* stage=L"page") {
     if(auto p=current();p && !p->error) {
-        p->error=message;p->code=code;p->stage=stage;signal();
+        p->error=error;p->code=code;p->stage=stage;signal();
     }
 }
 void diagnostic(const wchar_t* stage,HRESULT code) noexcept {
@@ -63,8 +63,11 @@ void diagnostic(const wchar_t* stage,HRESULT code) noexcept {
 constexpr auto missingError=L"未找到 WebView2 Runtime。请安装 Microsoft Edge WebView2 Runtime 后重试。";
 constexpr auto environmentError=L"无法创建 WebView2 环境。请检查缓存目录权限或修复 Runtime 后重试。";
 constexpr auto controllerError=L"无法创建 WebView2 页面控制器。请重试或修复 Runtime。";
-constexpr auto interfaceError=L"WebView2 缺少必要的安全接口，已阻止加载。请更新 Runtime 后重试。";
-constexpr auto setupError=L"无法启用网页安全保护，已阻止加载。请更新或修复 WebView2 Runtime 后重试。";
+constexpr WebFailure interfaceError{
+    L"当前运行时缺少必要的安全接口，已阻止此网页加载。\n"
+    L"请单独更新 Microsoft Edge WebView2 Runtime，无需升级 Windows 或 Edge 浏览器。\n"
+    L"退出游戏后，从微软官网下载并运行 Evergreen 独立安装程序（x64），再启动游戏。",true};
+constexpr WebFailure setupError=L"无法启用网页安全保护，已阻止加载。请重试。若仍失败，请查看 runtime.log 中的错误信息。";
 constexpr auto browserError=L"网页进程已停止。请重新打开此页。";
 bool unavailable(HRESULT hr) {
     return hr==HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
@@ -162,13 +165,20 @@ void keyboard(Page& p,ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
 
 // No mode permits navigation with weaker request coverage. A partially
 // configured controller is closed before presenting Retry.
+bool checkSetup(const wchar_t* step,HRESULT hr,WebFailure error=setupError) {
+    if(hr==S_OK) return true;
+    state->reset=true;
+    fail(error,hr,step);
+    return false;
+}
+// Only an explicit QueryInterface failure for a required security capability
+// warrants the update instructions. A failed setter is not a version check.
+bool requireSecurityInterface(const wchar_t* name,auto& source,auto& target) {
+    auto hr=compat::missing(name)?E_NOINTERFACE:source.As(&target);
+    return checkSetup(name,hr,hr==E_NOINTERFACE?interfaceError:setupError);
+}
 #define REQUIRE_WEB(step,call) do { \
-    HRESULT result_=compat::missing(step)?(wcschr(step,L'.')?E_ACCESSDENIED:E_NOINTERFACE):(call); \
-    if(result_!=S_OK) { \
-        state->reset=true; \
-        fail(result_==E_NOINTERFACE?interfaceError:setupError,result_,step); \
-        return; \
-    } \
+    if(!checkSetup(step,compat::missing(step)?E_ACCESSDENIED:(call))) return; \
 } while(false)
 void configure(Page& p) {
     ComPtr<ICoreWebView2> core;
@@ -178,12 +188,12 @@ void configure(Page& p) {
     REQUIRE_WEB(L"ICoreWebView2Controller.get_CoreWebView2",p.controller->get_CoreWebView2(&core));
     REQUIRE_WEB(L"ICoreWebView2.get_Settings",core->get_Settings(&base));
     REQUIRE_WEB(L"ICoreWebView2Settings.put_IsWebMessageEnabled(false)",base->put_IsWebMessageEnabled(FALSE));
-    REQUIRE_WEB(L"ICoreWebView2_22",core.As(&p.browser));
-    REQUIRE_WEB(L"ICoreWebView2Controller4",p.controller.As(&ctl));
+    if(!requireSecurityInterface(L"ICoreWebView2_22",core,p.browser)) return;
+    if(!requireSecurityInterface(L"ICoreWebView2Controller4",p.controller,ctl)) return;
     REQUIRE_WEB(L"ICoreWebView2Controller4.put_AllowExternalDrop",ctl->put_AllowExternalDrop(FALSE));
     REQUIRE_WEB(L"ICoreWebView2Controller4.put_IsVisible",ctl->put_IsVisible(FALSE));
     REQUIRE_WEB(L"ICoreWebView2Controller4.put_Bounds",ctl->put_Bounds(bounds));
-    REQUIRE_WEB(L"ICoreWebView2Settings4",base.As(&settings));
+    if(!requireSecurityInterface(L"ICoreWebView2Settings4",base,settings)) return;
     REQUIRE_WEB(L"ICoreWebView2Settings4.put_AreHostObjectsAllowed",settings->put_AreHostObjectsAllowed(FALSE));
     REQUIRE_WEB(L"ICoreWebView2Settings4.put_AreDefaultScriptDialogsEnabled",settings->put_AreDefaultScriptDialogsEnabled(FALSE));
     REQUIRE_WEB(L"ICoreWebView2Settings4.put_AreDefaultContextMenusEnabled",settings->put_AreDefaultContextMenusEnabled(FALSE));
@@ -381,7 +391,7 @@ void advance(Page& p) {
     if(!p.shown) {
         p.shown=true;
         if(p.messages) outbox.bind(p.handle,p.generation);
-        webStatus(true,nullptr);
+        webStatus();
         showing=IsWindowVisible(panel)!=FALSE;
         if(!showing && !p.hiddenSince) p.hiddenSince=GetTickCount64();
         p.controller->put_IsVisible(showing);
@@ -409,16 +419,6 @@ void advance(Page& p) {
 }
 }
 
-std::wstring runtimeVersion() {
-    // The loader reads availability, without creating an environment/controller.
-    String version;
-    auto hr=compat::missing(L"Runtime")?HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND):
-        GetAvailableCoreWebView2BrowserVersionString(nullptr,&version.p);
-    if(SUCCEEDED(hr) && version.p && *version.p) return version.p;
-    diagnostic(L"GetAvailableCoreWebView2BrowserVersionString",hr);
-    return unavailable(hr)?L"未找到":L"版本未知";
-}
-
 void pump() {
     if(!state) return;
     if(inCallback) {deferred=true;return;}
@@ -435,8 +435,8 @@ void pump() {
         swprintf_s(detail,L"Web #%llu generation %llu, %ls, HRESULT 0x%08lX: ",
             p->handle,p->generation,p->stage,ULONG(p->code));
         close();
-        webStatus(false,error);
-        try {log(std::wstring(detail)+error);} catch(...) {}
+        webStatus(error);
+        try {log(std::wstring(detail)+error.message);} catch(...) {}
     }
 }
 void close() {
@@ -486,7 +486,7 @@ void mount(WphHandle h,const std::wstring& root,bool messages) {
         if(!showing) p.hiddenSince=GetTickCount64();
         p.deadline=GetTickCount64()+20000;
         p.assets=snapshot(root,panel);
-    } catch(...) {close();webStatus(false,setupError);}
+    } catch(...) {close();webStatus(setupError);}
 }
 bool tick(bool releaseHidden,bool forget) {
     if(!state || inCallback) return false;
