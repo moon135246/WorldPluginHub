@@ -60,6 +60,7 @@ HWND findPage() {
 }
 #include "integration.h"
 #include "restart.h"
+#include "opacity.h"
 DWORD WINAPI test(void*) {
     try {
         auto example=LoadLibraryW(L"Example.dll");
@@ -81,6 +82,9 @@ DWORD WINAPI test(void*) {
         }
         check(panel!=nullptr,"Hub owned by test window");
         check(ControlsStart(GetModuleHandleW(nullptr))==WPH_OK,"optional SDK form registers");
+        if(mode.starts_with(L"--opacity")) {
+            opacityTest();PostMessageW(game,WM_APP,0,0);return 0;
+        }
         if(mode.starts_with(L"--restart-")) {
             restartTest(stop);PostMessageW(game,WM_APP,0,0);return 0;
         }

@@ -2,7 +2,9 @@
 
 按 **Home** 或 **F9** 打开平台，在侧栏切换已接入的功能插件。每个插件都能保留自己的界面和操作习惯，玩家只需要记住一组开关键。
 
-**正式版 1.0.1**　[下载玩家安装包](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.1/WorldPluginHub-v1.0.1.zip) · [所有版本](https://github.com/moon135246/WorldPluginHub/releases) · [更新日志](CHANGELOG.md) · [开发者接入](sdk/接入指南.md)
+**正式版 1.0.2**　[下载玩家安装包](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.2/WorldPluginHub-v1.0.2.zip) · [所有版本](https://github.com/moon135246/WorldPluginHub/releases) · [更新日志](CHANGELOG.md) · [开发者接入](sdk/接入指南.md)
+
+想透过面板查看游戏画面时，打开「平台设置 → 工作区」，拖动[面板不透明度](使用说明.md#调整面板不透明度)滑块。可在 50%–100% 之间实时调节，松手自动保存。
 
 重启游戏后，按一次唤起键就能回到上次的插件页面。窗口大小、位置和最大化状态也会保留。[查看恢复设置](使用说明.md#重启游戏后继续使用)
 
@@ -15,7 +17,7 @@
 ### 1. 安装
 
 1. 在 Windows x64 的 Steam 版《怪物猎人：世界／冰原》中安装适配当前游戏版本的 [Stracker’s Loader](https://www.nexusmods.com/monsterhunterworld/mods/1982)，确认已启用插件加载。
-2. 退出游戏，下载 [WorldPluginHub-v1.0.1.zip](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.1/WorldPluginHub-v1.0.1.zip)。解压后将 `nativePC` 合并到游戏根目录，与 `MonsterHunterWorld.exe` 放在同一层。
+2. 退出游戏，下载 [WorldPluginHub-v1.0.2.zip](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.2/WorldPluginHub-v1.0.2.zip)。解压后将 `nativePC` 合并到游戏根目录，与 `MonsterHunterWorld.exe` 放在同一层。
 3. 确认文件路径为 `nativePC/plugins/WorldPluginHub.dll`。启动游戏，左上角会短暂显示当前快捷键。
 4. 按 **Home** 或 **F9** 打开平台，首次使用时在目录中点击插件名称。按 **Esc** 或任一唤起键收起平台，返回游戏。
 
@@ -31,13 +33,14 @@
 | 快速切页 | 点击侧栏，或用方向键选择后按回车。标有 ↗ 的入口会打开插件自己的窗口。 |
 | 改键 | 打开「平台设置」，点击键名后按下新键。按 Esc 取消。点击第二个键旁的 × 可只保留一个键。 |
 | 多留些空间 | 收起侧栏，或在设置里调整插件页外边距。拖动窗口边缘可预览尺寸，松手应用。 |
+| 调整不透明度 | 默认 100%。选中滑块后，用方向键每次微调 1%。点击「恢复 100%」还原。 |
 | 记住页面 | 开启「再次唤起时返回上次页面」，重新打开会回到之前的页面。1.0.1 起重启游戏也能恢复。 |
 | 记住窗口 | 1.0.1 起自动保存尺寸、相对位置和最大化状态。关闭页面恢复后仍记住窗口。 |
 
 <details>
 <summary>查看平台设置和网页插件示例</summary>
 
-![设置页，含双键录入、精简侧栏和网页释放选项](docs/images/settings.png)
+![平台设置，可调整双键、侧栏、面板不透明度和网页释放选项](docs/images/settings.png)
 
 ![网页手记示例通过 Hub 与原生插件交换数据](docs/images/web.png)
 
@@ -63,7 +66,7 @@ Hub 只在首次打开网页插件时加载 WebView2，同时只保留一个活�
 
 ## 使用方法（MOD 作者）
 
-下载 [SDK v1](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.1/WorldPluginHub-SDK-v1.0.1.zip)，从适合现有界面的例子开始。Hub 提供原生 ABI v1 和独立的 Web ABI v1，插件在自己的游戏内 x64 模块中注册。
+下载 [SDK v1](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.2/WorldPluginHub-SDK-v1.0.2.zip)，从适合现有界面的例子开始。Hub 提供原生 ABI v1 和独立的 Web ABI v1，插件在自己的游戏内 x64 模块中注册。
 
 | 现有界面 | 建议接入方式 |
 | --- | --- |
@@ -74,15 +77,15 @@ Hub 只在首次打开网页插件时加载 WebView2，同时只保留一个活�
 
 先阅读[接入指南](sdk/接入指南.md)。注册成功后再停用重复的面板快捷键。网页插件由 Hub 托管浏览器，原生端应在每次重新挂载后恢复状态。确认整页可以重建时，再通过 `wph.setCanUnload(true)` 允许自动释放。
 
-使用 Codex 时，也可以下载[接入技能包](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.1/WorldPluginHub-Codex-Skill-v1.0.1.zip)，将 `world-plugin-hub` 文件夹放入 Codex 的用户技能目录。在目标插件工作区新建任务，输入“`$world-plugin-hub 请把当前插件接入 World Plugin Hub，保留现有功能并验证状态恢复。`”
+使用 Codex 时，也可以下载[接入技能包](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.2/WorldPluginHub-Codex-Skill-v1.0.2.zip)，将 `world-plugin-hub` 文件夹放入 Codex 的用户技能目录。在目标插件工作区新建任务，输入“`$world-plugin-hub 请把当前插件接入 World Plugin Hub，保留现有功能并验证状态恢复。`”
 
 ## 文件校验
 
-下载后可在 PowerShell 中运行 `Get-FileHash .\WorldPluginHub-v1.0.1.zip -Algorithm SHA256`，将输出与 [SHA256SUMS-v1.0.1.txt](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.1/SHA256SUMS-v1.0.1.txt) 中同名文件的值对照。已安装文件可查[逐项校验表](发布/SHA256.txt)。
+下载后可在 PowerShell 中运行 `Get-FileHash .\WorldPluginHub-v1.0.2.zip -Algorithm SHA256`，将输出与 [SHA256SUMS-v1.0.2.txt](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.2/SHA256SUMS-v1.0.2.txt) 中同名文件的值对照。已安装文件可查[逐项校验表](发布/SHA256.txt)。
 
 ## 更新日志
 
-[1.0.1](CHANGELOG.md) 新增跨次启动的窗口和页面记忆。已有的快捷键、侧栏设置和网页释放规则保持不变。各版本的安装包与 SHA-256 校验文件见 [Releases](https://github.com/moon135246/WorldPluginHub/releases)。
+[1.0.2](CHANGELOG.md) 新增面板不透明度设置。目录、设置和嵌入的插件页面共用同一数值，启动提示和独立窗口保持原样。各版本的安装包与 SHA-256 校验文件见 [Releases](https://github.com/moon135246/WorldPluginHub/releases)。
 
 ## 致谢
 

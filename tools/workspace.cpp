@@ -21,6 +21,15 @@ int wmain(int argc,wchar_t** argv) try {
         if(!WritePrivateProfileStringW(L"Hub",key,value.c_str(),ini)) throw std::runtime_error("write fixture");
     };
     put(L"ToggleVK",L"36");put(L"ToggleVK2",L"120");put(L"Compact",L"1");
+    check(readOpacity(ini)==100 && opacityAlpha(100)==255,"opacity defaults to fully opaque");
+    for(const auto& [raw,expected]:{std::pair{L"0",50},std::pair{L"-1",50},std::pair{L"49",50},
+            std::pair{L"50",50},std::pair{L"73",73},std::pair{L"101",100},std::pair{L"90%",100},
+            std::pair{L"broken",100},std::pair{L"11111111111111111111111111111",100}}) {
+        put(L"Opacity",raw);
+        check(readOpacity(ini)==expected,"opacity validates saved value");
+    }
+    check(opacityAlpha(-1)==128 && opacityAlpha(50)==128 && opacityAlpha(73)==186 &&
+          opacityAlpha(200)==255,"window alpha always between half and full");
     const RECT owner{0,0,1920,1080},work{0,0,1920,1040};
     auto clean=Placement::read(ini).fit(owner,work,96);
     check(clean.left==540 && clean.right==1380 && clean.top==296 && clean.bottom==784 &&

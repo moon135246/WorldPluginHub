@@ -19,7 +19,8 @@ HWND game{},panel{};
 namespace {
 constexpr int top=46,bottom=34;
 enum Control { Search=110, Library, Settings, Close, Action, Binding, ResetKeys, Catalog,
-               Fold, Find, Clear, Resume, Compact, Inset, ReleaseWeb, SecondKey, RemoveKey, Startup };
+               Fold, Find, Clear, Resume, Compact, Inset, ReleaseWeb, SecondKey, RemoveKey, Startup,
+               Opacity, ResetOpacity };
 enum class View { library, settings, plugin };
 Shortcuts shortcuts;
 bool showHint=true;
@@ -30,6 +31,7 @@ int homeX=52,homeY=46,homeWidth=334,rowHeight=38;
 int settingsX{},settingsY{},settingsW{},lineHeight{};
 int hovered=-1,lastFontSize{};
 int margin=0;
+int opacity=workspace::fullOpacity,savedOpacity=workspace::fullOpacity;
 float scale=1.f;
 Scene scene;
 bool resume=true,compact=false,searchExpanded=false;
@@ -90,6 +92,46 @@ bool save(const wchar_t* name,int value) {
     notice=ok?L"":L"保存失败，请检查设置目录的写入权限。";
     InvalidateRect(panel,nullptr,FALSE);
     return ok;
+}
+// Apply a single constant alpha to the top-level window. Child pages keep
+// their own rendering and input. At 100% use the original non-layered path.
+bool setPanelOpacity(int value) {
+    value=workspace::clampOpacity(value);
+    if(value==opacity) return true;
+    const LONG_PTR style=GetWindowLongPtrW(panel,GWL_EXSTYLE);
+    const bool layered=(style&WS_EX_LAYERED)!=0;
+    if(value==workspace::fullOpacity) {
+        if(layered && !SetWindowLongPtrW(panel,GWL_EXSTYLE,style&~LONG_PTR(WS_EX_LAYERED)))
+            return false;
+    } else {
+        if(!layered && !SetWindowLongPtrW(panel,GWL_EXSTYLE,style|WS_EX_LAYERED)) return false;
+        if(!SetLayeredWindowAttributes(panel,0,workspace::opacityAlpha(value),LWA_ALPHA)) {
+            if(!layered) SetWindowLongPtrW(panel,GWL_EXSTYLE,style);
+            return false;
+        }
+    }
+    opacity=value;
+    if(layered!=(value<workspace::fullOpacity))
+        RedrawWindow(panel,nullptr,nullptr,RDW_INVALIDATE|RDW_FRAME|RDW_ALLCHILDREN);
+    else InvalidateRect(panel,nullptr,FALSE);
+    return true;
+}
+void commitOpacity() {
+    if(opacity==savedOpacity) return;
+    if(save(L"Opacity",opacity)) savedOpacity=opacity;
+    else {
+        setPanelOpacity(savedOpacity);
+        SendMessageW(ctrl(Opacity),TBM_SETPOS,TRUE,opacity);
+    }
+}
+void adjustOpacity(int value,bool preview) {
+    if(!setPanelOpacity(value)) {
+        notice=L"无法调整面板不透明度，已保留原值。";
+        InvalidateRect(panel,nullptr,FALSE);
+    }
+    if(!preview) commitOpacity();
+    if(SendMessageW(ctrl(Opacity),TBM_GETPOS,0,0)!=opacity)
+        SendMessageW(ctrl(Opacity),TBM_SETPOS,TRUE,opacity);
 }
 void rememberPlacement() {
     if(initialPosition || moving || changingDpi || !IsWindowVisible(panel) ||
@@ -158,7 +200,7 @@ void layout() {
     settingsW=std::min(700,width-sidebar-92);
     settingsX=sidebar+(width-sidebar-settingsW)/2;
     settingsY=top+26;
-    lineHeight=std::min(54,(footerY()-settingsY-110)/6);
+    lineHeight=std::min(54,(footerY()-settingsY-110)/7);
     int keyY=settingsY+42+(lineHeight-30)/2;
     int edge=settingsX+settingsW;
     move(ctrl(Binding),edge-332,keyY,99,30);
@@ -166,11 +208,13 @@ void layout() {
     move(ctrl(RemoveKey),edge-118,keyY,27,30);
     move(ctrl(ResetKeys),edge-88,keyY,88,30);
     int group=settingsY+100+lineHeight;
-    move(ctrl(Startup),edge-46,group+lineHeight*4+(lineHeight-26)/2,46,26);
+    move(ctrl(Startup),edge-46,group+lineHeight*5+(lineHeight-26)/2,46,26);
     move(ctrl(Resume),settingsX+settingsW-46,group+(lineHeight-26)/2,46,26);
     move(ctrl(Compact),settingsX+settingsW-46,group+lineHeight+(lineHeight-26)/2,46,26);
-    move(ctrl(ReleaseWeb),settingsX+settingsW-46,group+lineHeight*3+(lineHeight-26)/2,46,26);
+    move(ctrl(ReleaseWeb),edge-46,group+lineHeight*4+(lineHeight-26)/2,46,26);
     move(ctrl(Inset),settingsX+settingsW-222,group+lineHeight*2+(lineHeight-29)/2,171,29);
+    move(ctrl(Opacity),edge-222,group+lineHeight*3+(lineHeight-29)/2,171,29);
+    move(ctrl(ResetOpacity),edge-323,group+lineHeight*3+(lineHeight-28)/2,88,28);
     move(ctrl(Action),settingsX,top+171,180,36);
     const int gap=MulDiv(margin,dpi,96);
     // Leave the right hit target with the frame even for zero-margin child
@@ -195,7 +239,7 @@ void updateControls() {
     visible(Find,true);visible(Search,!narrow() && !plugins.empty());
     visible(Clear,!narrow() && GetWindowTextLengthW(ctrl(Search))>0);
     visible(Library,!rows.empty());
-    for(int id:{Binding,SecondKey,RemoveKey,ResetKeys,Resume,Compact,Inset,ReleaseWeb,Startup}) visible(id,prefs);
+    for(int id:{Binding,SecondKey,RemoveKey,ResetKeys,Resume,Compact,Inset,Opacity,ResetOpacity,ReleaseWeb,Startup}) visible(id,prefs);
     EnableWindow(ctrl(ReleaseWeb),resume);
     visible(Action,action);
     if(action) SetWindowTextW(ctrl(Action),failed?L"重新打开":L"打开插件窗口");
@@ -325,6 +369,7 @@ void cancelRecording() {
 void selectView(View next,WphHandle handle=0,bool restoring=false) {
     if(inCallback || (handle && !plugins.contains(handle))) return;
     CallbackScope transition;
+    if(view==View::settings) commitOpacity();
     waitingPage.clear();
     cancelRecording();stopPending();
     if(handle && active==handle && view==next) {
@@ -369,6 +414,7 @@ void openRow(size_t index) {
 }
 void hide() {
     CallbackScope transition;
+    commitOpacity();
     stopPending();cancelRecording();
     bool hadFocus=GetForegroundWindow()==panel;
     ShowWindow(panel,SW_HIDE);
@@ -518,7 +564,12 @@ void paintSettings(Canvas c) {
         c.stroke(x,float(row+h),x+w,float(row+h),line);
     }
     c.label(std::to_wstring(margin)+L" px",box(x+w-50,start+2*h,50,h),13,blue,roman,700,right);
-    int idleY=start+3*h;
+    int opacityY=start+3*h;
+    c.label(L"面板不透明度",box(x,opacityY,102,h),14,ink);
+    c.label(L"最低 "+std::to_wstring(workspace::minOpacity)+L"%",box(x+105,opacityY,w-435,h),12,muted);
+    c.label(std::to_wstring(opacity)+L"%",box(x+w-50,opacityY,50,h),13,blue,roman,700,right);
+    c.stroke(x,float(opacityY+h),x+w,float(opacityY+h),line);
+    int idleY=start+4*h;
     c.label(L"收起 10 秒后强制释放网页",box(x,idleY+2,w-65,h*.54f),14,ink);
     c.label(!resume?L"已关闭返回上次页面，收起时会直接释放网页。":
         (releaseWeb?L"重新打开时会加载页面，未保存的内容可能丢失。":L"默认只释放插件确认可恢复的网页，其余网页休眠。"),
@@ -764,6 +815,7 @@ void command(int id,int event) {
     case Binding:case SecondKey:record(id);break;
     case RemoveKey:saveKeys({shortcuts.keys.first,0});break;
     case ResetKeys:saveKeys({});break;
+    case ResetOpacity:adjustOpacity(workspace::fullOpacity,false);break;
     case Startup:
         if(save(L"StartupHint",!showHint)) showHint=!showHint;
         InvalidateRect(ctrl(Startup),nullptr,FALSE);break;
@@ -879,7 +931,9 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_DESTROY:overlays::release();publishEndpoint(nullptr);PostQuitMessage(0);return 0;
     case WM_COMMAND:command(LOWORD(wp),HIWORD(wp));return 0;
     case WM_HSCROLL:
-        if((HWND)lp==ctrl(Inset)) {
+        if(lp && (HWND)lp==ctrl(Opacity)) {
+            adjustOpacity(int(SendMessageW(ctrl(Opacity),TBM_GETPOS,0,0)),LOWORD(wp)==TB_THUMBTRACK);
+        } else if(lp && (HWND)lp==ctrl(Inset)) {
             int value=int(SendMessageW(ctrl(Inset),TBM_GETPOS,0,0))*4;
             if(value!=margin && save(L"Margin",value)) margin=value;
             SendMessageW(ctrl(Inset),TBM_SETPOS,TRUE,margin/4);
@@ -887,15 +941,16 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
         return 0;
     case WM_NOTIFY: {
         auto nm=(NMHDR*)lp;
-        if(nm && nm->hwndFrom==ctrl(Inset) && nm->code==NM_CUSTOMDRAW) {
+        if(nm && nm->code==NM_CUSTOMDRAW && (nm->hwndFrom==ctrl(Inset) || nm->hwndFrom==ctrl(Opacity))) {
+            HWND slider=nm->hwndFrom;
             auto draw=reinterpret_cast<NMCUSTOMDRAW*>(lp);
             if(draw->dwDrawStage==CDDS_PREPAINT) {
                 RECT bar{},thumb{};
-                SendMessageW(ctrl(Inset),TBM_GETCHANNELRECT,0,(LPARAM)&bar);
-                SendMessageW(ctrl(Inset),TBM_GETTHUMBRECT,0,(LPARAM)&thumb);
+                SendMessageW(slider,TBM_GETCHANNELRECT,0,(LPARAM)&bar);
+                SendMessageW(slider,TBM_GETTHUMBRECT,0,(LPARAM)&thumb);
                 DRAWITEMSTRUCT item{};
                 item.hDC=draw->hdc;
-                GetClientRect(ctrl(Inset),&item.rcItem);
+                GetClientRect(slider,&item.rcItem);
                 Canvas c;
                 if(beginItem(item,1,c)) {
                     c.target->Clear(ColorF(paper));
@@ -903,7 +958,7 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
                     c.stroke(float(bar.left),y,float(bar.right),y,line,scale*4);
                     c.stroke(float(bar.left),y,x,y,blue,scale*4);
                     c.dot(x,y,scale*5.5f,blue);
-                    if(GetFocus()==ctrl(Inset)) c.circle(x,y,scale*7,blue);
+                    if(GetFocus()==slider) c.circle(x,y,scale*7,blue);
                     endItem();return CDRF_SKIPDEFAULT;
                 }
             }
@@ -920,7 +975,7 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
     case WM_CTLCOLORSTATIC:
     case WM_CTLCOLOREDIT:
     case WM_CTLCOLORLISTBOX:
-        if((HWND)lp==ctrl(Search) || (HWND)lp==ctrl(Library) || (HWND)lp==ctrl(Inset)) {
+        if((HWND)lp==ctrl(Search) || (HWND)lp==ctrl(Library) || (HWND)lp==ctrl(Inset) || (HWND)lp==ctrl(Opacity)) {
             SetTextColor((HDC)wp,RGB(11,19,33));SetBkColor((HDC)wp,RGB(246,248,253));
             return (LRESULT)railBrush;
         }
@@ -985,6 +1040,14 @@ void initialize() {
     child(ReleaseWeb,L"BUTTON",L"收起 10 秒后强制释放网页",BS_OWNERDRAW);
     releaseWeb=GetPrivateProfileIntW(L"Hub",L"ReleaseWeb",0,settingsPath.c_str())!=0;
     child(Inset,TRACKBAR_CLASSW,L"插件页外边距",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
+    child(Opacity,TRACKBAR_CLASSW,L"面板不透明度",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
+    child(ResetOpacity,L"BUTTON",L"恢复 100%",BS_OWNERDRAW);
+    SendMessageW(ctrl(Opacity),TBM_SETRANGE,FALSE,MAKELONG(workspace::minOpacity,workspace::fullOpacity));
+    SendMessageW(ctrl(Opacity),TBM_SETPAGESIZE,0,5);
+    if(!setPanelOpacity(workspace::readOpacity(settingsPath.c_str())))
+        log(L"Could not restore opacity. Using opaque panel.");
+    savedOpacity=opacity;
+    SendMessageW(ctrl(Opacity),TBM_SETPOS,TRUE,opacity);
     resume=GetPrivateProfileIntW(L"Hub",L"Resume",1,settingsPath.c_str())!=0;
     placement=workspace::Placement::read(settingsPath.c_str());
     if(resume) waitingPage=workspace::readPage(settingsPath.c_str());

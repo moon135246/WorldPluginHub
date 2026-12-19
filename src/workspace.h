@@ -7,6 +7,22 @@
 namespace hub::workspace {
 constexpr int minWidth=590,minHeight=350;
 constexpr int defaultWidth=840,defaultHeight=488;
+constexpr int minOpacity=50,fullOpacity=100;
+constexpr int clampOpacity(int percent) {
+    return std::clamp(percent,minOpacity,fullOpacity);
+}
+constexpr BYTE opacityAlpha(int percent) {
+    return BYTE((clampOpacity(percent)*255+50)/100);
+}
+inline int readOpacity(const wchar_t* ini) {
+    wchar_t buf[24]{};
+    auto n=GetPrivateProfileStringW(L"Hub",L"Opacity",L"",buf,24,ini);
+    if(!n || n>=23) return fullOpacity;
+    wchar_t* end{};
+    auto value=std::wcstol(buf,&end,10);
+    if(end==buf || *end) return fullOpacity;
+    return clampOpacity(int(value));
+}
 
 // Store the normal rectangle as pixels at the original DPI. Center-relative
 // offsets keep it with the game when its monitor or window position changes.
