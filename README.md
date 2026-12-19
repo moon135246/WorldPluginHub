@@ -99,4 +99,4 @@ Hub 只在首次打开网页插件时加载 WebView2，同时只保留一个活�
 
 [构建与打包](docs/BUILD.md) · [验证范围](docs/VALIDATION.md) · [问题反馈](https://github.com/moon135246/WorldPluginHub/issues/new/choose) · [第三方署名](THIRD_PARTY_NOTICES.md)
 
-原创代码与原创文档采用 [MIT License](LICENSE)。插画、截图中的美术资源和第三方组件另计，详见[许可范围](LICENSE_STATUS.md)。
+原创代码与原创文档采用 [GPL-3.0-only](LICENSE)（仅限 GNU GPL 第 3 版）。插画、截图中的美术资源和第三方组件另计，详见[许可范围](LICENSE_STATUS.md)。
