@@ -69,16 +69,16 @@ Close the game and merge the new player ZIP into the game folder. The ZIP leaves
 
 Download the [v1 SDK](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.4/WorldPluginHub-SDK-v1.0.4.zip). Register from your plugin’s in-game x64 module using the native ABI v1 or the separate Web ABI v1.
 
-To follow the Hub language, bind your existing registration handle through [Language ABI v1](sdk/WorldPluginHubLanguage.h). Supply translations and refresh the current page when the language changes. Hosted pages can also [subscribe to language changes](sdk/网页接入.md). Keep the plugin’s own language controls available when running independently or with an older Hub.
+To follow the Hub language, bind your existing registration handle through [Language ABI v1](sdk/WorldPluginHubLanguage.h). Supply translations and refresh the current page when the language changes. Hosted pages can also [subscribe to language changes](sdk/WEB_INTEGRATION.en.md#follow-the-hub-language). Keep the plugin’s own language controls available when running independently or with an older Hub.
 
 | Your interface | Starting point |
 | --- | --- |
 | Switches, sliders and buttons | [Built-in controls](sdk/controls.cpp) |
 | A native page embedded in the Hub | [Win32 child window](sdk/example.cpp) |
-| An existing window or overlay | [Open the existing window](sdk/接入指南.md#打开插件原有窗口) |
-| HTML, CSS, JavaScript or a static Vue or React build | [Web integration and unloading](sdk/网页接入.md) · [Native host](sdk/web.cpp) · [Web files](sdk/web) |
+| An existing window or overlay | [Open the existing window](sdk/INTEGRATION.en.md#open-an-existing-window) |
+| HTML, CSS, JavaScript or a static Vue or React build | [Web integration and unloading](sdk/WEB_INTEGRATION.en.md) · [Native host](sdk/web.cpp) · [Web files](sdk/web) |
 
-Read the [integration guide](sdk/接入指南.md) (in Chinese). Disable duplicate panel shortcuts only after registration succeeds. The Hub manages WebView2. Restore state from the native plugin whenever the web page mounts. Call `wph.setCanUnload(true)` only when the entire page can be rebuilt safely.
+Read the [integration guide](sdk/INTEGRATION.en.md). Disable duplicate panel shortcuts only after registration succeeds. The Hub manages WebView2. Restore state from the native plugin whenever the web page mounts. Call `wph.setCanUnload(true)` only when the entire page can be rebuilt safely.
 
 For Codex, download the [integration skill](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.4/WorldPluginHub-Codex-Skill-v1.0.4.zip). Place the `world-plugin-hub` folder in your user skills directory. In the plugin workspace, try this prompt.
 

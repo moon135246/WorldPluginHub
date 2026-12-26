@@ -18,7 +18,8 @@ if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or
     "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$version.0") {
     throw "Rebuild the v$version DLL before packaging"
 }
-foreach ($doc in 'README.md','README.en.md','CHANGELOG.md','使用说明.md','USER_GUIDE.en.md','sdk/接入指南.md','sdk/网页接入.md','skills/world-plugin-hub/SKILL.md') {
+foreach ($doc in 'README.md','README.en.md','CHANGELOG.md','使用说明.md','USER_GUIDE.en.md','sdk/接入指南.md','sdk/INTEGRATION.en.md',
+        'sdk/网页接入.md','sdk/WEB_INTEGRATION.en.md','skills/world-plugin-hub/SKILL.md') {
     if (![IO.File]::ReadAllText((Join-Path $PSScriptRoot $doc)).Contains($version)) {
         throw "Check version in $doc before packaging"
     }
@@ -86,6 +87,8 @@ $sdk = [ordered]@{
     'web/bridge.js' = Join-Path $PSScriptRoot 'sdk/web/bridge.js'
     '网页接入.md' = Join-Path $PSScriptRoot 'sdk/网页接入.md'
     '接入指南.md' = Join-Path $PSScriptRoot 'sdk/接入指南.md'
+    'INTEGRATION.en.md' = Join-Path $PSScriptRoot 'sdk/INTEGRATION.en.md'
+    'WEB_INTEGRATION.en.md' = Join-Path $PSScriptRoot 'sdk/WEB_INTEGRATION.en.md'
 }
 $skill = [ordered]@{}
 foreach ($path in 'LICENSE.txt','SKILL.md','agents/openai.yaml','assets/unload-guard.mjs','assets/window.cpp',
