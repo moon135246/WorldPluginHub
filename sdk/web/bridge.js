@@ -2,7 +2,26 @@
 (() => {
   const view = window.chrome?.webview;
   const valid = name => typeof name === "string" && /^[a-zA-Z0-9_.-]{1,48}$/.test(name);
+  let language = null;
+  const listeners = new Set();
+  if (view) {
+    view.addEventListener("message", ({ data }) => {
+      if (data !== "wph-lang:zh" && data !== "wph-lang:en") return;
+      language = data.slice(9);
+      for (const listener of [...listeners]) {
+        try { listener(language); } catch (error) { console.error(error); }
+      }
+    });
+    try { view.postMessage("wph-lang:listen"); } catch { /* no message permission */ }
+  }
   window.wph = Object.freeze({
+    get language() { return language; },
+    onLanguageChange(fn) {
+      if (typeof fn !== "function") throw new TypeError("Expected a function");
+      if (language) fn(language);
+      listeners.add(fn);
+      return () => listeners.delete(fn);
+    },
     send(name, value = "") {
       if (!view || !valid(name) || typeof value !== "string" || value.includes("\0") ||
           new TextEncoder().encode(value).length > 16384) return false;

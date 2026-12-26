@@ -15,7 +15,7 @@ struct Resource {
 struct Assets {
     std::atomic<bool> cancelled{},done{};
     std::map<std::wstring,Resource> files;
-    const wchar_t* error{};
+    WebFailure error{};
     struct File {
         HANDLE h;
         ~File(){if(h!=INVALID_HANDLE_VALUE) CloseHandle(h);}
@@ -37,10 +37,10 @@ struct Assets {
         for(auto& t:types) if(!_wcsicmp(t.ext,ext.c_str())) return t.type;
         return nullptr;
     }
-    const wchar_t* read(const fs::path& root) {
-        constexpr auto unsafe=L"资源目录不安全。请使用本地独立目录，并移除链接或重解析点。";
-        constexpr auto invalid=L"无法读取网页文件。请检查目录、文件名和读取权限。";
-        constexpr auto limit=L"网页资源超过限制。请检查资源大小、文件数和目录深度。";
+    WebFailure read(const fs::path& root) {
+        constexpr WebFailure unsafe{L"资源目录不安全。请使用本地独立目录，并移除链接或重解析点。",L"Choose a dedicated local folder without links or reparse points."};
+        constexpr WebFailure invalid{L"无法读取网页文件。请检查目录、文件名和读取权限。",L"Cannot read the page files. Check names and permissions."};
+        constexpr WebFailure limit{L"网页资源超过限制。请检查资源大小、文件数和目录深度。",L"Page resources exceed the size, count or directory depth limit."};
         if(GetDriveTypeW(root.root_path().c_str())!=DRIVE_FIXED || root==root.root_path()) return unsafe;
         fs::path part;
         for(auto& segment:root) {
@@ -79,7 +79,7 @@ struct Assets {
             DWORD n{};
             if(!ReadFile(file.h,item.bytes.data(),fi.nFileSizeLow,&n,nullptr) || n!=fi.nFileSizeLow) return invalid;
         }
-        if(!files.contains(L"index.html") || files.at(L"index.html").bytes.empty()) return L"找不到有效的 index.html，请检查插件的网页资源。";
+        if(!files.contains(L"index.html") || files.at(L"index.html").bytes.empty()) return {L"找不到有效的 index.html，请检查插件的网页资源。",L"Missing or empty index.html. Check the plugin files."};
         return nullptr;
     }
 };
@@ -87,7 +87,7 @@ inline auto snapshot(const std::wstring& root,HWND target) {
     auto assets=std::make_shared<Assets>();
     std::thread([assets,root,target]{
         try {assets->error=assets->read(root);}
-        catch(...) {assets->error=L"网页资源读取失败，请检查插件目录。";}
+        catch(...) {assets->error={L"网页资源读取失败，请检查插件目录。",L"Cannot read page resources. Check the plugin folder."};}
         assets->done=true;
         if(!assets->cancelled) PostMessageW(target,wake,0,0);
     }).detach();

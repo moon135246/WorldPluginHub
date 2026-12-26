@@ -1,4 +1,4 @@
 interface:
   display_name: "World Plugin Hub 接入"
-  short_description: "为《怪物猎人：世界》插件接入统一面板，处理网页自动释放与状态恢复"
-  default_prompt: "使用 $world-plugin-hub 为当前工作区的插件接入 World Plugin Hub，保留现有功能并验证入口和状态恢复，网页模式同时实现安全自动释放。"
+  short_description: "为《怪物猎人：世界》插件接入统一面板、中英切换和网页自动释放"
+  default_prompt: "使用 $world-plugin-hub 为当前插件接入 World Plugin Hub，适配中英语言切换，保留独立运行时的语言偏好，并验证切页及状态恢复。"

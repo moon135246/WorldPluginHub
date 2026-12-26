@@ -76,6 +76,7 @@ $sdk = [ordered]@{
     'WorldPluginHubControls.h' = Join-Path $PSScriptRoot 'sdk/WorldPluginHubControls.h'
     'controls.cpp' = Join-Path $PSScriptRoot 'sdk/controls.cpp'
     'example.cpp' = Join-Path $PSScriptRoot 'sdk/example.cpp'
+    'WorldPluginHubLanguage.h' = Join-Path $PSScriptRoot 'sdk/WorldPluginHubLanguage.h'
     'WorldPluginHubWeb.h' = Join-Path $PSScriptRoot 'sdk/WorldPluginHubWeb.h'
     'web.cpp' = Join-Path $PSScriptRoot 'sdk/web.cpp'
     'web/index.html' = Join-Path $PSScriptRoot 'sdk/web/index.html'

@@ -321,7 +321,9 @@ void Canvas::label(const std::wstring& value,Rect r,float size,Color c,const wch
     target->DrawTextLayout(Point2F(r.left,r.top),layout.Get(),color(c),D2D1_DRAW_TEXT_OPTIONS_CLIP);
 }
 void Canvas::title(float x,float y,float size) {
-    label(L"插件目录",box(x,y,size*4.15f,size*1.2f),size,ink,serif,900);
+    if(hub::english())
+        label(L"Plugins",box(x,y,size*4.05f,size*1.2f),size,ink,roman,900);
+    else label(L"插件目录",box(x,y,size*4.15f,size*1.2f),size,ink,serif,900);
     float end=x+4.1f*size;
     for(int i=0;i<2;i++) fill(box(end+i*.12f*size,y+.29f*size,.075f*size,.64f*size),blue);
     stroke(x,y+1.24f*size,end+.2f*size,y+1.24f*size,ink,.85f);

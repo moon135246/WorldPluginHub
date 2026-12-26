@@ -20,3 +20,9 @@
 参考 [独立窗口适配示例](../assets/window.cpp)，在控制窗口处理项目未占用的 `WM_APP` 消息，显式执行显示、恢复及聚焦。没有 HWND 的覆盖层可用已有的渲染线程队列。保留原有窗口生命周期，重复点击已打开入口仍保持显示。
 
 `BOOL WINAPI openWindow(HWND game, void* context)` 在 Hub UI 线程上接收请求。投递成功返回 `TRUE`，失败返回 `FALSE` 让 Hub 提供重试。不要把 game 当成插件的控制窗口。停止时让控制窗口拒绝新操作及清空遗留消息，保留回调引用的控制对象直到注销成功，再销毁该对象。
+
+## 语言回调
+
+用 `WphFindLanguageApiV1()` 查询可选接口。成功注册后填写 `WphLocalizationV1` 的 size、abi、name_zh、name_en、按需填写 description_zh、description_en 和 on_change，调用 `bind(handle, &labels)`。缺少翻译则回退注册文本。遇到 WPH_BUSY 保留句柄，稍后重试绑定。仅绑定成功才接管语言，get_language() 可从其他线程只读。
+
+绑定返回前会在 Hub UI 线程通知一次，后续每次切换都会通知。回调使用注册上下文，page 仅在当前原生页挂载时有效，勿保留。保存语言供建页使用，对已有页原位改字并刷新布局，独立窗口投递到自己的 UI 队列。解绑用 bind(handle, nullptr)，成功注销会自动解绑。

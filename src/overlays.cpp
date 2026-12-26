@@ -40,7 +40,7 @@ void card(Canvas c) {
     for(int i=0;i<=40;i++) c.stroke(78+i*5.3f,37,78+i*5.3f,i%5?39.f:41.f,blue,.65f,.65f);
     c.polygon({{81,49},{189,49},{184,73},{76,73}},blue);
     c.label(hintKeys,box(81,47,103,27),hintKeys.size()>13?11.5f:14,white,sans,700,center);
-    c.label(L"打开插件平台",box(194,46,103,28),14,ink,serif,800,center);
+    c.label(tr(L"打开插件平台",L"Open Hub"),box(194,46,103,28),14,ink,serif,800,center);
 }
 LRESULT CALLBACK auxiliary(HWND w,UINT msg,WPARAM wp,LPARAM lp) {
     if(msg==WM_MOUSEACTIVATE) return MA_NOACTIVATEANDEAT;

@@ -24,6 +24,8 @@ struct Page {
     ULONGLONG navigation{},deadline{},hiddenSince{};
     Rest rest=Rest::awake;
     bool lowMemory{},canUnload{};
+    bool languageRequested{};
+    uint32_t sentLanguage{};
     WebFailure error;
     const wchar_t* stage{};
     HRESULT code{};
@@ -60,15 +62,23 @@ void diagnostic(const wchar_t* stage,HRESULT code) noexcept {
         log(std::wstring(L"WebView2 ")+stage+L", HRESULT "+value);
     } catch(...) {}
 }
-constexpr auto missingError=L"未找到 WebView2 Runtime。请安装 Microsoft Edge WebView2 Runtime 后重试。";
-constexpr auto environmentError=L"无法创建 WebView2 环境。请检查缓存目录权限或修复 Runtime 后重试。";
-constexpr auto controllerError=L"无法创建 WebView2 页面控制器。请重试或修复 Runtime。";
+constexpr WebFailure missingError{L"未找到 WebView2 Runtime。请安装 Microsoft Edge WebView2 Runtime 后重试。",
+    L"Microsoft Edge WebView2 Runtime was not found. Install it and try again."};
+constexpr WebFailure environmentError{L"无法创建 WebView2 环境。请检查缓存目录权限或修复 Runtime 后重试。",
+    L"Could not start WebView2. Check cache permissions or repair the runtime and retry."};
+constexpr WebFailure controllerError{L"无法创建 WebView2 页面控制器。请重试或修复 Runtime。",
+    L"Could not create the WebView2 controller. Try again or repair the runtime."};
 constexpr WebFailure interfaceError{
     L"当前运行时缺少必要的安全接口，已阻止此网页加载。\n"
     L"请单独更新 Microsoft Edge WebView2 Runtime，无需升级 Windows 或 Edge 浏览器。\n"
-    L"退出游戏后，从微软官网下载并运行 Evergreen 独立安装程序（x64），再启动游戏。",true};
-constexpr WebFailure setupError=L"无法启用网页安全保护，已阻止加载。请重试。若仍失败，请查看 runtime.log 中的错误信息。";
-constexpr auto browserError=L"网页进程已停止。请重新打开此页。";
+    L"退出游戏后，从微软官网下载并运行 Evergreen 独立安装程序（x64），再启动游戏。",
+    L"Safety features are missing. The page was blocked.\n"
+    L"Update WebView2 Runtime only. Windows and Edge need no update.\n"
+    L"Exit the game, run Microsoft’s Evergreen Standalone Installer (x64), then restart the game.",true};
+constexpr WebFailure setupError{L"无法启用网页安全保护，已阻止加载。请重试。若仍失败，请查看 runtime.log 中的错误信息。",
+    L"This page was blocked because its security settings could not be applied. Retry or check runtime.log."};
+constexpr WebFailure browserError{L"网页进程已停止。请重新打开此页。",
+    L"The browser process stopped. Reopen this page."};
 bool unavailable(HRESULT hr) {
     return hr==HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND);
 }
@@ -94,7 +104,7 @@ HRESULT respond(Page& p,ICoreWebView2WebResourceRequestedEventArgs* args) {
                 COREWEBVIEW2_WEB_RESOURCE_CONTEXT type{};
                 args->get_ResourceContext(&type);
                 if(type==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_SCRIPT || type==COREWEBVIEW2_WEB_RESOURCE_CONTEXT_STYLESHEET)
-                    fail(L"缺少页面需要的脚本或样式，请检查插件的静态文件。",HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
+                    fail({L"缺少页面需要的脚本或样式，请检查插件的静态文件。",L"Required script or stylesheet missing. Check the plugin files."},HRESULT_FROM_WIN32(ERROR_FILE_NOT_FOUND));
             }
         }
     }
@@ -134,6 +144,10 @@ void receive(Page& p,ICoreWebView2WebMessageReceivedEventArgs* args) {
     // revocations even when the ordinary plugin message queue is full.
     if(!wcscmp(json.p,L"\"wph-life:keep\"")) {p.canUnload=false;return;}
     if(!wcscmp(json.p,L"\"wph-life:reload\"")) {p.canUnload=true;return;}
+    if(!wcscmp(json.p,L"\"wph-lang:listen\"")) {
+        if(!p.languageRequested) {p.languageRequested=true;signal();}
+        return;
+    }
     if(p.inbox.size()>=64) return;
     Message m;
     if(parse(json.p,m)) {
@@ -147,7 +161,7 @@ void completed(Page& p,ICoreWebView2NavigationCompletedEventArgs* args) {
     BOOL success{};
     String uri;
     if(FAILED(args->get_IsSuccess(&success)) || !success || FAILED(p.browser->get_Source(&uri.p)) ||
-       !uri.p || !document(p,uri.p)) fail(L"无法载入本地网页，请检查 index.html 与资源文件。");
+       !uri.p || !document(p,uri.p)) fail({L"无法载入本地网页，请检查 index.html 与资源文件。",L"Page load failed. Check index.html and local files."});
     else {p.loaded=true;signal();}
 }
 void keyboard(Page& p,ICoreWebView2AcceleratorKeyPressedEventArgs* args) {
@@ -255,7 +269,7 @@ void configure(Page& p) {
     log(L"[test] Navigate");
 #endif
     auto hr=b->Navigate(p.url.c_str());
-    if(FAILED(hr)) fail(L"无法打开本地页面，请检查插件资源后重试。",hr,L"ICoreWebView2.Navigate");
+    if(FAILED(hr)) fail({L"无法打开本地页面，请检查插件资源后重试。",L"Could not open the local page. Check plugin files and retry."},hr,L"ICoreWebView2.Navigate");
 }
 #undef REQUIRE_WEB
 
@@ -370,7 +384,7 @@ void advance(Page& p) {
     if(!p.loaded && GetTickCount64()>p.deadline) {
         auto stage=!p.assets->done?L"assets":!state->environment?L"environment":
             !p.controller?L"controller":L"navigation";
-        fail(L"网页启动超时，请检查 WebView2 Runtime 并重试。",HRESULT_FROM_WIN32(ERROR_TIMEOUT),stage);
+        fail({L"网页启动超时，请检查 WebView2 Runtime 并重试。",L"Page startup timed out. Check WebView2 Runtime and retry."},HRESULT_FROM_WIN32(ERROR_TIMEOUT),stage);
         return;
     }
     if(!p.assets->done) return;
@@ -404,12 +418,21 @@ void advance(Page& p) {
         auto fn=it->second.message;
         void* ctx=it->second.context;
         try {fn(p.handle,p.generation,m.name.c_str(),m.value.c_str(),ctx);}
-        catch(...) {fail(L"插件处理网页消息失败，请查看插件日志。");return;}
+        catch(...) {fail({L"插件处理网页消息失败，请查看插件日志。",L"The plugin could not process a message. Check the plugin log."});return;}
     }
     if(!p.inbox.empty()) signal();
     // Do not wake sleeping JS with a late worker response. The bounded
     // outbox is drained on resume and invalidated by close().
     if(!showing || p.rest==Rest::pending || p.rest==Rest::suspended) return;
+    // This read-only channel is opt-in and scoped to the validated document.
+    // Keep only the latest language, including while suspended or loading.
+    if(p.languageRequested && p.sentLanguage!=language.load()) {
+        String uri;
+        if(p.error || FAILED(p.browser->get_Source(&uri.p)) || !uri.p || !document(p,uri.p)) return;
+        auto hr=p.browser->PostWebMessageAsString(tr(L"wph-lang:zh",L"wph-lang:en"));
+        if(SUCCEEDED(hr)) p.sentLanguage=language.load();
+        else diagnostic(L"language",hr);
+    }
     for(auto& reply:outbox.take()) {
         String uri;
         if(p.error || FAILED(p.browser->get_Source(&uri.p)) || !uri.p || !document(p,uri.p)) break;

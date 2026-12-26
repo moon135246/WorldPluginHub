@@ -26,7 +26,7 @@ struct Shortcuts {
                (v>=VK_PRIOR && v<=VK_DOWN);
     }
     static std::wstring name(int v) {
-        if(!v) return L"添加按键";
+        if(!v) return tr(L"添加按键",L"Add key");
         if(v>=VK_F1 && v<=VK_F24) return L"F"+std::to_wstring(v-VK_F1+1);
         if((v>='0' && v<='9') || (v>='A' && v<='Z')) return std::wstring(1,wchar_t(v));
         if(v>=VK_NUMPAD0 && v<=VK_NUMPAD9) return L"Num "+std::to_wstring(v-VK_NUMPAD0);

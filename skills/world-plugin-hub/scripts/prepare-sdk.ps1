@@ -50,6 +50,7 @@ if ($Mode -ne 'Web' -and ($WebDir -or $WithUnloadGuard)) {
 if ($WithUnloadGuard -and -not $WebDir) { throw 'WithUnloadGuard requires WebDir.' }
 $plan = @(
     New-WphCopyPlan 'sdk\WorldPluginHub.h' $include
+    New-WphCopyPlan 'sdk\WorldPluginHubLanguage.h' $include
     if ($Mode -eq 'Controls') { New-WphCopyPlan 'sdk\WorldPluginHubControls.h' $include }
     if ($Mode -eq 'Web') {
         New-WphCopyPlan 'sdk\WorldPluginHubWeb.h' $include

@@ -19,9 +19,10 @@ using namespace skin;
 HWND game{},panel{};
 namespace {
 constexpr int top=46,bottom=34;
+constexpr int languageWidth=102,languageRight=50,versionRight=languageRight+languageWidth+13;
 enum Control { Search=110, Library, Settings, Close, Action, Binding, ResetKeys, Catalog,
                Fold, Find, Clear, Resume, Compact, Inset, ReleaseWeb, SecondKey, RemoveKey, Startup,
-               Opacity, ResetOpacity, CopyRuntimeLink };
+               Opacity, ResetOpacity, CopyRuntimeLink, Language };
 enum class View { library, settings, plugin };
 Shortcuts shortcuts;
 bool showHint=true;
@@ -71,7 +72,7 @@ void child(int id,const wchar_t* cls,const wchar_t* title,DWORD style) {
 bool keyboardSelection=false;
 bool webReady=false,webParked=false,releaseWeb=false;
 WebFailure webError;
-constexpr auto copyLinkLabel=L"复制微软下载链接";
+
 // Only this native button can copy the fixed URL. No plugin-supplied URL,
 // automatic navigation or installer launch is involved.
 bool copyRuntimeLink() {
@@ -109,7 +110,7 @@ void stopPending() {
 
 bool save(const wchar_t* name,int value) {
     bool ok=WritePrivateProfileStringW(L"Hub",name,std::to_wstring(value).c_str(),settingsPath.c_str())!=FALSE;
-    notice=ok?L"":L"保存失败，请检查设置目录的写入权限。";
+    notice=ok?L"":tr(L"保存失败，请检查设置目录的写入权限。",L"Could not save. Check write permissions on the settings folder.");
     InvalidateRect(panel,nullptr,FALSE);
     return ok;
 }
@@ -146,7 +147,7 @@ void commitOpacity() {
 }
 void adjustOpacity(int value,bool preview) {
     if(!setPanelOpacity(value)) {
-        notice=L"无法调整面板不透明度，已保留原值。";
+        notice=tr(L"无法调整面板不透明度，已保留原值。",L"Could not change opacity. The previous setting was kept.");
         InvalidateRect(panel,nullptr,FALSE);
     }
     if(!preview) commitOpacity();
@@ -204,6 +205,7 @@ void layout() {
     int settingsTop=home()?listY+239:footerY()-44;
     rowHeight=home()?37:(mini?35:39);
     move(ctrl(Close),width-42,6,32,32);
+    move(ctrl(Language),width-languageRight-languageWidth,7,languageWidth,30);
     move(ctrl(Catalog),inset,mini?33:7,mini?inner:inner-29,mini?30:55);
     move(ctrl(Fold),mini?inset:sidebar-inset-26,mini?3:16,mini?inner:26,29);
     move(ctrl(Find),x,y,mini?inner:27,28);
@@ -255,7 +257,7 @@ void updateControls() {
     bool prefs=view==View::settings;
     bool action=view==View::plugin && active && (failed || plugins.at(active).open);
     layout();
-    visible(Close,true);visible(Settings,true);
+    visible(Language,true);visible(Close,true);visible(Settings,true);
     visible(Fold,!home());visible(Catalog,!home());
     visible(Find,true);visible(Search,!narrow() && !plugins.empty());
     visible(Clear,!narrow() && GetWindowTextLengthW(ctrl(Search))>0);
@@ -264,8 +266,8 @@ void updateControls() {
     EnableWindow(ctrl(ReleaseWeb),resume);
     visible(Action,action);
     visible(CopyRuntimeLink,action && webError.missingSecurityInterface);
-    if(action) SetWindowTextW(ctrl(Action),failed?L"重新打开":L"打开插件窗口");
-    SetWindowTextW(ctrl(Fold),narrow()?L"展开侧栏":L"收起侧栏");
+    SetWindowTextW(ctrl(Action),failed?tr(L"重新打开",L"Try again"):tr(L"打开插件窗口",L"Open window"));
+    SetWindowTextW(ctrl(Fold),narrow()?tr(L"展开侧栏",L"Expand sidebar"):tr(L"收起侧栏",L"Collapse sidebar"));
     RedrawWindow(panel,nullptr,nullptr,RDW_INVALIDATE|RDW_ALLCHILDREN);
 }
 bool contains(const wchar_t* hay,const wchar_t* needle) {
@@ -273,27 +275,27 @@ bool contains(const wchar_t* hay,const wchar_t* needle) {
         hay,-1,needle,-1,nullptr,nullptr,nullptr,0)>=0;
 }
 
-void buildIndex(WphHandle omit) {
+void buildIndex(WphHandle omit,bool en=english()) {
     std::vector<Entry> next;
     next.reserve(plugins.size());
     std::map<std::wstring,int> prefixes,names;
     for(auto& [key,p]:plugins) {
         if(key==omit) continue;
-        auto shortName=p.name.substr(0,2);
+        auto shortName=p.title(en).substr(0,2);
         if(!shortName.empty() && IS_HIGH_SURROGATE(shortName.back())) shortName.pop_back();
-        prefixes[shortName]++;names[p.name]++;
+        prefixes[shortName]++;names[p.title(en)]++;
         next.push_back({key,L"",shortName,std::wstring(p.id.begin(),p.id.end())});
     }
-    std::sort(next.begin(),next.end(),[](const Entry& a,const Entry& b){
+    std::sort(next.begin(),next.end(),[en](const Entry& a,const Entry& b){
         const auto& x=plugins.at(a.handle);const auto& y=plugins.at(b.handle);
-        return x.name==y.name?x.id<y.id:x.name<y.name;
+        return x.title(en)==y.title(en)?x.id<y.id:x.title(en)<y.title(en);
     });
     for(size_t i=0;i<next.size();i++) {
         auto& e=next[i];
         e.number=(i<9?L"0":L"")+std::to_wstring(i+1);
         if(prefixes[e.abbreviation]>1 || e.abbreviation.find_first_not_of(L"0123456789")==std::wstring::npos)
             e.abbreviation=e.number;
-        if(names[plugins.at(e.handle).name]==1) {
+        if(names[plugins.at(e.handle).title(en)]==1) {
             for(auto& ch:e.subtitle) {
                 if(ch==L'-'||ch==L'_'||ch==L'.') ch=L' ';
                 else if(ch>=L'a' && ch<=L'z') ch-=32;
@@ -324,10 +326,11 @@ void refreshRows(bool resize=true) {
     for(size_t i=0;i<entries.size();i++) {
         auto& e=entries[i];const auto& p=plugins.at(e.handle);
         std::wstring id(p.id.begin(),p.id.end());
-        if(!contains(p.name.c_str(),query) && !contains(id.c_str(),query) && !contains(e.subtitle.c_str(),query))
+        if(!contains(p.title(false).c_str(),query) && !contains(p.title(true).c_str(),query) &&
+           !contains(id.c_str(),query) && !contains(e.subtitle.c_str(),query))
             continue;
         rows.push_back(i);
-        SendMessageW(list,LB_ADDSTRING,0,(LPARAM)p.name.c_str());
+        SendMessageW(list,LB_ADDSTRING,0,(LPARAM)p.title().c_str());
         if(e.handle==active || (home() && e.handle==lastVisited)) {
             SendMessageW(list,LB_SETCURSEL,rows.size()-1,0);
         }
@@ -365,7 +368,7 @@ void mount() {
     if(!candidate || !IsWindow(candidate) || GetParent(candidate)!=content ||
        !(GetWindowLongPtrW(candidate,GWL_STYLE)&WS_CHILD) ||
        GetWindowThreadProcessId(candidate,nullptr)!=GetCurrentThreadId()) {
-        clearPage();failed=true;log(L"Page creation failed: "+p.name);
+        clearPage();failed=true;log(L"Page creation failed: "+p.title());
     } else {
         bool error=!SetWindowSubclass(candidate,guardPage,3,0);
         EnumChildWindows(candidate,guardChild,reinterpret_cast<LPARAM>(&error));
@@ -378,11 +381,49 @@ void mount() {
 
 void bindingLabels() {
     const auto& keys=shortcuts.keys;
-    SetWindowTextW(ctrl(Binding),shortcuts.recording==Binding?L"请按键…":Shortcuts::name(keys.first).c_str());
-    SetWindowTextW(ctrl(SecondKey),shortcuts.recording==SecondKey?L"请按键…":Shortcuts::name(keys.second).c_str());
+    SetWindowTextW(ctrl(Binding),shortcuts.recording==Binding?tr(L"请按键…",L"Press a key…"):Shortcuts::name(keys.first).c_str());
+    SetWindowTextW(ctrl(SecondKey),shortcuts.recording==SecondKey?tr(L"请按键…",L"Press a key…"):Shortcuts::name(keys.second).c_str());
     EnableWindow(ctrl(RemoveKey),keys.second!=0);
     InvalidateRect(ctrl(Binding),nullptr,FALSE);InvalidateRect(ctrl(SecondKey),nullptr,FALSE);
     InvalidateRect(panel,nullptr,FALSE);
+}
+void translateControls() {
+    SetWindowTextW(ctrl(Language),tr(L"English",L"中文"));
+    SetWindowTextW(ctrl(Settings),tr(L"平台设置",L"Settings"));
+    SetWindowTextW(ctrl(Close),tr(L"关闭",L"Close"));
+    SetWindowTextW(ctrl(CopyRuntimeLink),tr(L"复制微软下载链接",L"Copy Microsoft link"));
+    SetWindowTextW(ctrl(RemoveKey),tr(L"移除第二按键",L"Remove second key"));
+    SetWindowTextW(ctrl(ResetKeys),tr(L"恢复默认",L"Reset"));
+    SetWindowTextW(ctrl(Startup),tr(L"启动时显示快捷键提示",L"Show a shortcut reminder at startup"));
+    SetWindowTextW(ctrl(Catalog),tr(L"插件目录",L"Plugins"));
+    SetWindowTextW(ctrl(Find),tr(L"搜索插件",L"Search plugins"));
+    SetWindowTextW(ctrl(Clear),tr(L"清空搜索",L"Clear search"));
+    SetWindowTextW(ctrl(Resume),tr(L"再次唤起时返回上次页面（包括重启游戏后）",L"Remember the last page across sessions"));
+    SetWindowTextW(ctrl(Compact),tr(L"使用精简侧栏",L"Compact sidebar"));
+    SetWindowTextW(ctrl(ReleaseWeb),tr(L"收起 10 秒后强制释放网页",L"Unload all web pages after 10 seconds in the background"));
+    SetWindowTextW(ctrl(Inset),tr(L"插件页外边距",L"Plugin page margins"));
+    SetWindowTextW(ctrl(Opacity),tr(L"面板不透明度",L"Panel opacity"));
+    SetWindowTextW(ctrl(ResetOpacity),tr(L"恢复 100%",L"Reset 100%"));
+    bindingLabels();
+}
+void switchLanguage() {
+    CallbackScope scope;
+    const bool en=!english();
+    // Rebuild only the directory. Keep the active HWND, browser generation,
+    // plugin state, search string and stable page IDs intact.
+    try {buildIndex(0,en);}
+    catch(...) {log(L"Could not rebuild the localized plugin list");return;}
+    language.store(en?WPH_LANG_EN:WPH_LANG_ZH);
+    notice.clear();
+    if(!WritePrivateProfileStringW(L"Hub",L"Language",en?L"en":L"zh",settingsPath.c_str())) {
+        log(L"Could not save Language");
+        notice=tr(L"保存失败，请检查设置目录的写入权限。",L"Could not save. Check write permissions on the settings folder.");
+    }
+    translateControls();
+    refreshRows(false);
+    updateControls();
+    for(const auto& [handle,p]:plugins) notifyLanguage(handle,p);
+    if(webReady) PostMessageW(panel,web::wake,0,0);
 }
 void cancelRecording() {
     if(!shortcuts.recording) return;
@@ -474,20 +515,20 @@ void performAction() {
         BOOL accepted=FALSE;
         {CallbackScope scope;try {accepted=p.open(game,p.context);} catch (...) {}}
         failed=!accepted;
-        if(failed) {show();log(L"Window request failed: "+p.name);}
+        if(failed) {show();log(L"Window request failed: "+p.title());}
     }
     updateControls();
 }
 void saveKeys(Shortcuts::Pair keys) {
     shortcuts.recording=0;
-    if(shortcuts.store(settingsPath,keys)) notice=L"已保存，按 "+shortcuts.text()+L" 开关平台。";
-    else notice=L"保存失败，请检查设置目录的写入权限。";
+    if(shortcuts.store(settingsPath,keys)) notice=tr(L"已保存，按 ",L"Saved. Press ")+shortcuts.text()+tr(L" 开关平台。",L" to toggle the Hub.");
+    else notice=tr(L"保存失败，请检查设置目录的写入权限。",L"Could not save. Check write permissions on the settings folder.");
     bindingLabels();
 }
 void record(int id) {
     if(shortcuts.recording==id) {cancelRecording();return;}
     SetFocus(ctrl(id));shortcuts.recording=id;
-    notice=L"按下一个键完成绑定，Esc 取消。";
+    notice=tr(L"按下一个键完成绑定，Esc 取消。",L"Press a key to bind it, or Esc to cancel.");
     bindingLabels();
 }
 void acceptKey(int vk) {
@@ -495,9 +536,9 @@ void acceptKey(int vk) {
     auto pair=shortcuts.keys;
     int& selected=shortcuts.recording==Binding?pair.first:pair.second;
     if(!Shortcuts::plain(false) || !Shortcuts::allowed(vk)) {
-        notice=L"请选择单个按键，Esc 取消。";
+        notice=tr(L"请选择单个按键，Esc 取消。",L"Choose a single key, or press Esc to cancel.");
     } else if(selected!=vk && pair.has(vk)) {
-        notice=L"另一个位置已使用这个键，请换一个键。";
+        notice=tr(L"另一个位置已使用这个键，请换一个键。",L"This key is already bound. Choose another key.");
     } else {
         selected=vk;saveKeys(pair);return;
     }
@@ -553,9 +594,9 @@ void footer(Canvas c) {
     float x=width-28.f;
     float size=home()?13.f:11.5f;
     for(int index:{1,0}) {
-        auto legend=index?L"返回游戏":L"开关";
+        auto legend=index?tr(L"返回游戏",L"Back to game"):tr(L"开关",L"Toggle");
         std::wstring vk=index?L"Esc":shortcuts.text();
-        float n=size*(index?4.25f:2.25f);
+        float n=size*(english()?(index?7.8f:4.1f):(index?4.25f:2.25f));
         x-=n;
         c.label(legend,box(x,y+1.f,n,baseline),size,home()?white:ink,serif,800,center);
         float keyW=std::max(2.8f,vk.size()*.68f+.6f)*size;
@@ -574,12 +615,12 @@ void paintSettings(Canvas c) {
         c.label(text,box(x,offset,w,32),20,ink,serif,900);
         c.stroke(x,offset+37.f,x+w,offset+37.f,blue,1.5f);
     };
-    section(L"快捷键",y);
-    c.label(L"唤起与收起平台",box(x,y+42,w-342,h),14,ink);
+    section(tr(L"快捷键",L"Shortcuts"),y);
+    c.label(tr(L"唤起与收起平台",L"Show or hide Hub"),box(x,y+42,w-342,h),14,ink);
     c.label(L"/",box(x+w-233,y+41,16,h),14,muted,roman,600,center);
-    section(L"工作区",y+h+61);
+    section(tr(L"工作区",L"Workspace"),y+h+61);
     int start=y+100+h;
-    const wchar_t* captions[]={L"再次唤起时返回上次页面（包括重启游戏后）",L"使用精简侧栏",L"插件页外边距"};
+    const wchar_t* captions[]={tr(L"再次唤起时返回上次页面（包括重启游戏后）",L"Remember the last page across sessions"),tr(L"使用精简侧栏",L"Compact sidebar"),tr(L"插件页外边距",L"Plugin page margins")};
     for(int i=0;i<3;i++) {
         int row=start+h*i;
         c.label(captions[i],box(x,row,w-65,h),14,ink);
@@ -587,19 +628,19 @@ void paintSettings(Canvas c) {
     }
     c.label(std::to_wstring(margin)+L" px",box(x+w-50,start+2*h,50,h),13,blue,roman,700,right);
     int opacityY=start+3*h;
-    c.label(L"面板不透明度",box(x,opacityY,102,h),14,ink);
-    c.label(L"最低 "+std::to_wstring(workspace::minOpacity)+L"%",box(x+105,opacityY,w-435,h),12,muted);
+    c.label(tr(L"面板不透明度",L"Panel opacity"),box(x,opacityY,102,h),14,ink);
+    c.label(std::wstring(tr(L"最低 ",L"Minimum "))+std::to_wstring(workspace::minOpacity)+L"%",box(x+105,opacityY,w-435,h),12,muted);
     c.label(std::to_wstring(opacity)+L"%",box(x+w-50,opacityY,50,h),13,blue,roman,700,right);
     c.stroke(x,float(opacityY+h),x+w,float(opacityY+h),line);
     int idleY=start+4*h;
-    c.label(L"收起 10 秒后强制释放网页",box(x,idleY+2,w-65,h*.54f),14,ink);
-    c.label(!resume?L"已关闭返回上次页面，收起时会直接释放网页。":
-        (releaseWeb?L"重新打开时会加载页面，未保存的内容可能丢失。":L"默认只释放插件确认可恢复的网页，其余网页休眠。"),
+    c.label(tr(L"收起 10 秒后强制释放网页",L"Unload all web pages after 10 seconds in the background"),box(x,idleY+2,w-65,h*.54f),14,ink);
+    c.label(!resume?tr(L"已关闭返回上次页面，收起时会直接释放网页。",L"Page memory is off. Hiding the Hub unloads the page immediately."):
+        (releaseWeb?tr(L"重新打开时会加载页面，未保存的内容可能丢失。",L"Pages reload when reopened. Unsaved changes may be lost."):tr(L"默认只释放插件确认可恢复的网页，其余网页休眠。",L"Only pages that can restore their state unload. Others go to sleep.")),
         box(x,idleY+h*.51f,w-65,h*.44f),11.5f,muted);
     c.stroke(x,float(idleY+h),x+w,float(idleY+h),line);
-    c.label(L"启动时显示快捷键提示",box(x,idleY+h,w-65,h),14,ink);
+    c.label(tr(L"启动时显示快捷键提示",L"Show a shortcut reminder at startup"),box(x,idleY+h,w-65,h),14,ink);
     c.stroke(x,float(idleY+2*h),x+w,float(idleY+2*h),line);
-    c.label(notice.empty()?L"点击键名重新绑定。移除第二个键后，只使用第一个键。":notice,
+    c.label(notice.empty()?tr(L"点击键名重新绑定。移除第二个键后，只使用第一个键。",L"Click a key to rebind it. Remove the second key to use just one."):notice,
         box(x,y+39+h,w,21),12,shortcuts.recording?blue:muted);
 }
 void paint(Canvas c) {
@@ -615,31 +656,32 @@ void paint(Canvas c) {
         c.stroke(float(sidebar),0,float(sidebar),float(footerY()),line);
         c.stroke(float(sidebar),top,float(width),top,line);
         c.fill(box(sidebar+22,14,3,18),blue);
-        std::wstring title=L"平台设置",version=WPH_RELEASE_W;
+        std::wstring title=tr(L"平台设置",L"Settings"),version=WPH_RELEASE_W;
         if(view==View::plugin) {
             auto& p=plugins.at(active);
-            title=p.name;version=p.version;
+            title=p.title();version=p.version;
         }
-        c.label(title,box(sidebar+35,0,width-sidebar-204,top),19,ink,serif,900);
-        c.label(version,box(width-163,0,116,top),12,muted,sans,400,right);
+        int versionX=width-versionRight-116;
+        c.label(title,box(sidebar+35,0,versionX-sidebar-43,top),19,ink,serif,900);
+        c.label(version,box(versionX,0,116,top),12,muted,sans,400,right);
         if(view==View::settings) paintSettings(c);
         else if(!page && !webReady) {
             const auto& p=plugins.at(active);
-            auto heading=failed?L"未能打开插件":(p.open?L"独立窗口":L"正在打开网页…");
-            if(webError.missingSecurityInterface) heading=L"需要更新 WebView2 Runtime";
+            auto heading=failed?tr(L"未能打开插件",L"Unable to open plugin"):(p.open?tr(L"独立窗口",L"Separate window"):tr(L"正在打开网页…",L"Loading page…"));
+            if(webError.missingSecurityInterface) heading=tr(L"需要更新 WebView2 Runtime",L"WebView2 Runtime update required");
             c.label(heading,box(settingsX,top+46,settingsW,36),23,ink,serif,900);
-            auto desc=failed?(webError?webError.message:L"请重试，或检查该插件的运行日志。"):p.description;
-            c.label(desc,box(settingsX,top+86,settingsW,70),14,muted,sans,400,DWRITE_TEXT_ALIGNMENT_LEADING,0,true);
+            auto desc=failed?(webError?webError.text():tr(L"请重试，或检查该插件的运行日志。",L"Try again or check the plugin log.")):p.details();
+            c.label(desc,box(settingsX,top+86,settingsW,82),14,muted,sans,400,DWRITE_TEXT_ALIGNMENT_LEADING,0,true);
         }
     }
     if(!narrow()) {
         int x=home()?homeX:14,w=home()?homeWidth:sidebar-28,y=home()?homeY+110:70;
         c.stroke(float(x),y+28.f,float(x+w),y+28.f,blue,1);
-        if(plugins.empty()) c.label(L"搜索插件",box(x+31,y,w-36,26),15,muted,serif,700);
+        if(plugins.empty()) c.label(tr(L"搜索插件",L"Search plugins"),box(x+31,y,w-36,26),15,muted,serif,700);
         if(rows.empty()) {
-            c.label(plugins.empty()?L"暂无接入插件":L"没有匹配的插件",box(x+3,y+49,w-6,34),
+            c.label(plugins.empty()?tr(L"暂无接入插件",L"No plugins yet"):tr(L"没有匹配的插件",L"No matching plugins"),box(x+3,y+49,w-6,34),
                 home()?17.f:14.f,ink,serif,700);
-            if(plugins.empty() && home()) c.label(L"支持 World Plugin Hub 的插件会在这里显示。",box(x+3,y+83,w-8,34),13,muted);
+            if(plugins.empty() && home()) c.label(tr(L"支持 World Plugin Hub 的插件会在这里显示。",L"Compatible plugins will appear here."),box(x+3,y+83,w-8,34),13,muted);
         }
     }
     footer(c);
@@ -664,13 +706,13 @@ void drawRow(Canvas c,const DRAWITEMSTRUCT& d,int w,int h) {
     int offset=home()?46:29;
     c.label(e.number,box(0,0,offset-5,h),home()?17.f:12.f,chosen?white:blue,roman,700,center);
     int end=w-(p.open || chosen?39:10);
-    if(home() && p.name.size()<=8) {
-        int titleW=int(p.name.size())*19+6;
-        c.label(p.name,box(offset,0,titleW,h),19,fg,serif,900);
+    if(home() && !english() && p.title().size()<=8) {
+        int titleW=int(p.title().size())*19+6;
+        c.label(p.title(),box(offset,0,titleW,h),19,fg,serif,900);
         c.label(e.subtitle,box(offset+titleW+9,1,end-offset-titleW-9,h),10,fg,roman,700,
                 DWRITE_TEXT_ALIGNMENT_LEADING,1.55f);
     } else {
-        c.label(p.name,box(offset,2,end-offset,21),14,fg,serif,850);
+        c.label(p.title(),box(offset,2,end-offset,21),14,fg,serif,850);
         c.label(e.subtitle,box(offset,21,end-offset,13),9,chosen?white:muted,roman,700);
     }
     if(p.open) c.label(L"↗",box(w-38,1,29,h-2),16,chosen?white:blue,sans,500,center);
@@ -678,6 +720,42 @@ void drawRow(Canvas c,const DRAWITEMSTRUCT& d,int w,int h) {
         float x=w-33.f+i*6.5f,y=h*.48f;
         c.polygon({{x,y-3.5f},{x+4.6f,y},{x,y+3.5f}},white);
     }
+}
+// Keep a stable target across both scripts. The cut follows the directory flags.
+void languageButton(Canvas c,float w,float h,bool hot,bool pressed) {
+    const auto accent=pressed?0x0b278dU:blue;
+    const auto face=hot?accent:0xf5f8ffU;
+    const auto emblem=hot?white:accent;
+    const auto pen=hot?accent:white;
+    c.target->Clear(ColorF(face));
+    c.target->DrawRectangle(box(.5,.5,w-1,h-1),c.color(accent,hot?1.f:.3f),1);
+    c.polygon({{0,0},{37,0},{30,h},{0,h}},emblem);
+    c.stroke(40,0,33,h,emblem,1,hot?.65f:.45f);
+
+    // A meridian and a four-point star echo the survey marks on the cover.
+    float x=16.5f,y=h*.5f;
+    c.circle(x,y,7.5f,pen,1.15f);
+    c.target->DrawEllipse(Ellipse(Point2F(x,y),3.5f,7.5f),c.color(pen,.94f),1);
+    c.stroke(x-7.5f,y,x+7.5f,y,pen,1);
+    x+=6.5f;y-=6;
+    c.dot(x,y,3.4f,emblem);
+    c.polygon({{x,y-4.6f},{x+1,y-1},{x+4.2f,y},{x+1,y+1},
+               {x,y+4.6f},{x-1,y+1},{x-4.2f,y},{x-1,y-1}},pen);
+    const bool zh=english();
+    c.label(zh?L"中文":L"English",box(37,pressed?1:0,w-39,h),
+            zh?14.f:15.f,hot?white:0x102760,zh?serif:roman,zh?800:700,center,zh?1.4f:.22f);
+}
+LRESULT CALLBACK languageProc(HWND w,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR id,DWORD_PTR tracking) {
+    if(msg==WM_SETCURSOR) {SetCursor(LoadCursorW(nullptr,IDC_HAND));return TRUE;}
+    if(msg==WM_MOUSEMOVE && !tracking) {
+        TRACKMOUSEEVENT event{sizeof(event),TME_LEAVE,w,0};
+        if(TrackMouseEvent(&event)) SetWindowSubclass(w,languageProc,id,1);
+        InvalidateRect(w,nullptr,FALSE);
+    } else if(msg==WM_MOUSELEAVE) {
+        SetWindowSubclass(w,languageProc,id,0);
+        InvalidateRect(w,nullptr,FALSE);
+    } else if(msg==WM_NCDESTROY) RemoveWindowSubclass(w,languageProc,id);
+    return DefSubclassProc(w,msg,wp,lp);
 }
 void drawItem(const DRAWITEMSTRUCT& d) {
     Canvas c;
@@ -692,6 +770,9 @@ void drawItem(const DRAWITEMSTRUCT& d) {
     case Catalog:
         if(narrow()) c.label(L"\ue80f",box(0,0,w,h),16,ink,symbol,400,center);
         else c.title(0,6,23);
+        break;
+    case Language:
+        languageButton(c,float(w),float(h),hover,(d.itemState&ODS_SELECTED)!=0);
         break;
     case Close:case Clear: {
         float s=id==Close?5.5f:4,x=w*.5f,y=h*.5f;
@@ -725,7 +806,7 @@ void drawItem(const DRAWITEMSTRUCT& d) {
         bool on=view==View::settings;
         if(on) c.flag(float(w),float(h),blue);
         c.label(L"\ue713",box(0,0,narrow()?w:28,h),home()?19.f:16.f,on?white:blue,symbol,600,center);
-        if(!narrow()) c.label(L"平台设置",box(33,0,w-36,h),home()?17.f:14.f,on?white:ink,serif,800);
+        if(!narrow()) c.label(tr(L"平台设置",L"Settings"),box(33,0,w-36,h),home()?17.f:14.f,on?white:ink,serif,800);
         break;
     }
     case Startup:case Resume:case Compact:case ReleaseWeb: {
@@ -752,7 +833,7 @@ LRESULT CALLBACK editProc(HWND window,UINT msg,WPARAM wp,LPARAM lp,UINT_PTR,DWOR
         Canvas c;
         if(beginItem(item,scale,c)) {
             c.target->Clear(ColorF(paper));
-            c.label(L"搜索插件",box(0,-1,110,22),home()?16.f:14.f,home()?ink:muted,serif,700);
+            c.label(tr(L"搜索插件",L"Search plugins"),box(0,-1,home()?200:126,22),home()?16.f:14.f,home()?ink:muted,serif,700);
             endItem();
         }
         EndPaint(window,&ps);return 0;
@@ -767,6 +848,9 @@ void tooltip(HWND list) {
     TOOLINFOW info{sizeof(info)};
     info.uFlags=TTF_SUBCLASS|TTF_IDISHWND;
     info.hwnd=panel;info.uId=(UINT_PTR)list;info.lpszText=LPSTR_TEXTCALLBACKW;
+    SendMessageW(tip,TTM_ADDTOOLW,0,(LPARAM)&info);
+    info.uId=(UINT_PTR)ctrl(Language);
+    info.lpszText=const_cast<LPWSTR>(L"语言 / Language");
     SendMessageW(tip,TTM_ADDTOOLW,0,(LPARAM)&info);
     SendMessageW(tip,TTM_SETMAXTIPWIDTH,0,px(340));
     SendMessageW(tip,TTM_SETDELAYTIME,TTDT_INITIAL,360);
@@ -834,6 +918,7 @@ void command(int id,int event) {
        (id==Startup || id==Compact || id==ReleaseWeb || id==Resume))) return;
     switch(id) {
     case Close:hide();break;
+    case Language:switchLanguage();break;
     case Settings:selectView(View::settings);break;
     case Catalog:selectView(View::library);break;
     case Binding:case SecondKey:record(id);break;
@@ -847,7 +932,7 @@ void command(int id,int event) {
     case CopyRuntimeLink:
         if(webError.missingSecurityInterface && IsWindowVisible(ctrl(CopyRuntimeLink))) {
             CallbackScope scope;
-            SetWindowTextW(ctrl(CopyRuntimeLink),copyRuntimeLink()?L"已复制下载链接":L"复制失败，请重试");
+            SetWindowTextW(ctrl(CopyRuntimeLink),copyRuntimeLink()?tr(L"已复制下载链接",L"Link copied"):tr(L"复制失败，请重试",L"Copy failed. Retry"));
         }
         break;
     case Compact:fold(!compact);break;
@@ -996,8 +1081,8 @@ LRESULT CALLBACK proc(HWND window,UINT msg,WPARAM wp,LPARAM lp) {
         }
         if(nm && nm->hwndFrom==tip && nm->code==TTN_GETDISPINFOW && size_t(hovered)<rows.size()) {
             auto& p=plugins.at(entries[rows[hovered]].handle);
-            tipText=p.name+L"\n"+std::wstring(p.id.begin(),p.id.end());
-            if(p.open) tipText+=L"　↗ 独立窗口";
+            tipText=p.title()+L"\n"+std::wstring(p.id.begin(),p.id.end());
+            if(p.open) tipText+=tr(L"　↗ 独立窗口",L"  ↗ Separate window");
             reinterpret_cast<NMTTDISPINFOW*>(lp)->lpszText=tipText.data();
             return 0;
         }
@@ -1054,27 +1139,29 @@ void initialize() {
     SendMessageW(ctrl(Search),EM_SETLIMITTEXT,128,0);
     child(Library,L"LISTBOX",L"",LBS_OWNERDRAWFIXED|LBS_HASSTRINGS|LBS_NOTIFY|LBS_NOINTEGRALHEIGHT|WS_VSCROLL);
     SetWindowSubclass(ctrl(Library),listProc,1,0);
+    child(Language,L"BUTTON",L"",BS_OWNERDRAW);
+    SetWindowSubclass(ctrl(Language),languageProc,1,0);
     tooltip(ctrl(Library));
-    child(Settings,L"BUTTON",L"平台设置",BS_OWNERDRAW);
-    child(Close,L"BUTTON",L"关闭",BS_OWNERDRAW);
-    child(Action,L"BUTTON",L"打开插件窗口",BS_OWNERDRAW);
-    child(CopyRuntimeLink,L"BUTTON",copyLinkLabel,BS_OWNERDRAW);
-    child(Binding,L"BUTTON",L"主按键",BS_OWNERDRAW);
-    child(SecondKey,L"BUTTON",L"第二按键",BS_OWNERDRAW);
-    child(RemoveKey,L"BUTTON",L"移除第二按键",BS_OWNERDRAW);
-    child(ResetKeys,L"BUTTON",L"恢复默认",BS_OWNERDRAW);
-    child(Startup,L"BUTTON",L"启动时显示快捷键提示",BS_OWNERDRAW);
-    child(Catalog,L"BUTTON",L"插件目录",BS_OWNERDRAW);
-    child(Fold,L"BUTTON",L"收起侧栏",BS_OWNERDRAW);
-    child(Find,L"BUTTON",L"搜索插件",BS_OWNERDRAW);
-    child(Clear,L"BUTTON",L"清空搜索",BS_OWNERDRAW);
-    child(Resume,L"BUTTON",L"再次唤起时返回上次页面（包括重启游戏后）",BS_OWNERDRAW);
-    child(Compact,L"BUTTON",L"使用精简侧栏",BS_OWNERDRAW);
-    child(ReleaseWeb,L"BUTTON",L"收起 10 秒后强制释放网页",BS_OWNERDRAW);
+    child(Settings,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Close,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Action,L"BUTTON",L"",BS_OWNERDRAW);
+    child(CopyRuntimeLink,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Binding,L"BUTTON",L"",BS_OWNERDRAW);
+    child(SecondKey,L"BUTTON",L"",BS_OWNERDRAW);
+    child(RemoveKey,L"BUTTON",L"",BS_OWNERDRAW);
+    child(ResetKeys,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Startup,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Catalog,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Fold,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Find,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Clear,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Resume,L"BUTTON",L"",BS_OWNERDRAW);
+    child(Compact,L"BUTTON",L"",BS_OWNERDRAW);
+    child(ReleaseWeb,L"BUTTON",L"",BS_OWNERDRAW);
     releaseWeb=GetPrivateProfileIntW(L"Hub",L"ReleaseWeb",0,settingsPath.c_str())!=0;
-    child(Inset,TRACKBAR_CLASSW,L"插件页外边距",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
-    child(Opacity,TRACKBAR_CLASSW,L"面板不透明度",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
-    child(ResetOpacity,L"BUTTON",L"恢复 100%",BS_OWNERDRAW);
+    child(Inset,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
+    child(Opacity,TRACKBAR_CLASSW,L"",TBS_HORZ|TBS_NOTICKS|TBS_BOTH);
+    child(ResetOpacity,L"BUTTON",L"",BS_OWNERDRAW);
     SendMessageW(ctrl(Opacity),TBM_SETRANGE,FALSE,MAKELONG(workspace::minOpacity,workspace::fullOpacity));
     SendMessageW(ctrl(Opacity),TBM_SETPAGESIZE,0,5);
     if(!setPanelOpacity(workspace::readOpacity(settingsPath.c_str())))
@@ -1088,13 +1175,23 @@ void initialize() {
     margin=std::clamp(int(GetPrivateProfileIntW(L"Hub",L"Margin",0,settingsPath.c_str())),0,32)/4*4;
     SendMessageW(ctrl(Inset),TBM_SETRANGE,FALSE,MAKELONG(0,8));
     SendMessageW(ctrl(Inset),TBM_SETPOS,TRUE,margin/4);
+    wchar_t lang[16]{};
+    GetPrivateProfileStringW(L"Hub",L"Language",L"zh",lang,16,settingsPath.c_str());
+    language.store(!_wcsicmp(lang,L"en")?WPH_LANG_EN:WPH_LANG_ZH);
     shortcuts.load(settingsPath);
+    translateControls();
     showHint=GetPrivateProfileIntW(L"Hub",L"StartupHint",1,settingsPath.c_str())!=0;
     overlays::initialize(showHint);
     updateControls();
     if(!SetTimer(panel,1,25,nullptr)) throw std::runtime_error("hotkey timer");
     publishEndpoint(panel);log(std::wstring(L"Ready; ABI 1; hotkey ")+shortcuts.text()+L"; " WPH_RELEASE_W);
 }
+}
+void notifyLanguage(WphHandle handle,const Plugin& p) noexcept {
+    if(!p.locale.callback) return;
+    CallbackScope scope;
+    try {p.locale.callback(handle,language.load(),active==handle?page:nullptr,p.context);}
+    catch(...) {try {log(L"Language callback failed: "+p.name);} catch(...) {}}
 }
 void prepareIndex(WphHandle omit) {buildIndex(omit);}
 void changed(WphHandle removed) noexcept {
@@ -1120,8 +1217,8 @@ void changed(WphHandle removed) noexcept {
 void webStatus(WebFailure error) {
     webReady=!error;failed=bool(error);webError=error;
     visible(Action,failed);
-    if(failed) SetWindowTextW(ctrl(Action),L"重新打开");
-    if(error.missingSecurityInterface) SetWindowTextW(ctrl(CopyRuntimeLink),copyLinkLabel);
+    if(failed) SetWindowTextW(ctrl(Action),tr(L"重新打开",L"Try again"));
+    if(error.missingSecurityInterface) SetWindowTextW(ctrl(CopyRuntimeLink),tr(L"复制微软下载链接",L"Copy Microsoft link"));
     visible(CopyRuntimeLink,error.missingSecurityInterface);
     InvalidateRect(panel,nullptr,FALSE);
 }
