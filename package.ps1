@@ -18,7 +18,7 @@ if ($info.FileVersion -ne $version -or $info.ProductVersion -ne $version -or
     "$($info.FileMajorPart).$($info.FileMinorPart).$($info.FileBuildPart).$($info.FilePrivatePart)" -ne "$version.0") {
     throw "Rebuild the v$version DLL before packaging"
 }
-foreach ($doc in 'README.md','CHANGELOG.md','使用说明.md','sdk/接入指南.md','sdk/网页接入.md','skills/world-plugin-hub/SKILL.md') {
+foreach ($doc in 'README.md','README.en.md','CHANGELOG.md','使用说明.md','USER_GUIDE.en.md','sdk/接入指南.md','sdk/网页接入.md','skills/world-plugin-hub/SKILL.md') {
     if (![IO.File]::ReadAllText((Join-Path $PSScriptRoot $doc)).Contains($version)) {
         throw "Check version in $doc before packaging"
     }
@@ -63,6 +63,7 @@ foreach ($file in 'LICENSE.txt','NOTICE.txt') {
 $player = [ordered]@{
     'nativePC/plugins/WorldPluginHub.dll' = $dll.FullName
     'nativePC/plugins/WorldPluginHub/使用说明.md' = Join-Path $PSScriptRoot '使用说明.md'
+    'nativePC/plugins/WorldPluginHub/USER_GUIDE.en.md' = Join-Path $PSScriptRoot 'USER_GUIDE.en.md'
     'nativePC/plugins/WorldPluginHub/CHANGELOG.md' = Join-Path $PSScriptRoot 'CHANGELOG.md'
     'nativePC/plugins/WorldPluginHub/LICENSE.txt' = Join-Path $PSScriptRoot 'LICENSE'
     'nativePC/plugins/WorldPluginHub/LICENSE_STATUS.md' = Join-Path $PSScriptRoot 'LICENSE_STATUS.md'

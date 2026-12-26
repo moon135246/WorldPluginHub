@@ -32,7 +32,7 @@ $version = (Get-Content -Raw ./VERSION).Trim()
 Get-Content (Join-Path $dist "SHA256SUMS-v$version.txt")
 ```
 
-更新版本时，先修改 [VERSION](../VERSION)，同步 README、使用说明、更新日志、接入文档及技能。若 SDK 文件改变，应一并更新 `skills/world-plugin-hub/assets/sdk` 中对应的副本。
+更新版本时，先修改 [VERSION](../VERSION)，同步中英文 README、两份使用说明、更新日志、接入文档及技能。核对两个 README 的下载链接、版本号和语言入口。玩家包内的 `使用说明.md` 与 `USER_GUIDE.en.md` 同目录存放，解压后也应能互相跳转。若 SDK 文件改变，应一并更新 `skills/world-plugin-hub/assets/sdk` 中对应的副本。
 
 打包脚本使用明确的文件清单，检查 DLL 版本、第三方许可和技能内置 SDK。写入后逐一回读 ZIP 条目比对 SHA-256。玩家包以 `nativePC/` 为根目录，SDK 包直接提供头文件、示例和接入说明，技能包以 `world-plugin-hub/` 为根目录。三个 ZIP 的摘要写入同一份 SHA256SUMS。
 

@@ -1,12 +1,12 @@
+**简体中文** · [English](README.en.md)　|　[使用说明](使用说明.md)
+
 # 怪物猎人：世界／冰原 - World Plugin Hub
 
 按 **Home** 或 **F9** 打开平台，在侧栏切换已接入的功能插件。每个插件都能保留自己的界面和操作习惯，玩家只需要记住一组开关键。
 
 **正式版 1.0.4**　[下载玩家安装包](https://github.com/moon135246/WorldPluginHub/releases/download/v1.0.4/WorldPluginHub-v1.0.4.zip) · [所有版本](https://github.com/moon135246/WorldPluginHub/releases) · [更新日志](CHANGELOG.md) · [开发者接入](sdk/接入指南.md)
 
-**中文 / English**　点击右上角的 **English** 或 **中文**，即可切换平台和已适配插件的语言。重启后保留选择。未适配的插件继续显示原文。
-
-Press **Home** or **F9**, then select **English** next to the close button. The Hub and supported plugins switch together. [English preview](docs/images/home-en.png)
+**切换界面语言**　点击右上角的 **English** 或 **中文**，即可切换平台和已适配插件的语言。重启后保留选择。未适配的插件继续显示原文。
 
 想透过面板查看游戏画面时，打开「平台设置 → 工作区」，拖动[面板不透明度](使用说明.md#调整面板不透明度)滑块。可在 50%–100% 之间实时调节，松手自动保存。
 
